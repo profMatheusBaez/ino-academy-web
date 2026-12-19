@@ -1,0 +1,4 @@
+{ "name": "Ino Academy", "short_name": "Ino Academy", "start_url": "./", "display": "fullscreen",
+  "orientation": "any", "background_color": "#e5f5ff", "theme_color": "#0097a7",
+  "icons": [ { "src": "assets/icone.svg", "sizes": "any", "type": "image/svg+xml" },
+             { "src": "assets/icone-192.png", "sizes": "192x192", "type": "image/png" } ] }

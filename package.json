@@ -1,0 +1,9 @@
+{
+  "name": "ino-academy-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "jogar": "node tests/jogador.mjs"
+  }
+}

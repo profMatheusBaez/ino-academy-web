@@ -1,0 +1,445 @@
+/* ============================================================
+ * bancada.js — a bancada estilo Tinkercad (Arduino Uno + protoboard)
+ * ------------------------------------------------------------
+ * Desenha as peças do Fritzing, deixa o aluno arrastar/tocar para
+ * encaixar resistor e LED, ligar fios furo a furo, e mostra a
+ * energia andando. Os passos guiados (balão, mão fantasma, destaque)
+ * são pedidos de fora, por telas.js.
+ * ============================================================ */
+import { PASSO, PROTO, UNO, PINOS_UNO, furoXY, existeFuro, lerFuro, pernasDaPeca,
+  terminaisDaPeca, furosLigados, nomeTerminal } from './circuito.js';
+import { som } from './som.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, pai) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (pai) pai.appendChild(e);
+  return e;
+};
+
+export const CORES_LED = {
+  red: { nome: 'vermelho', hex: '#E60000', luz: '#ff3b30' },
+  green: { nome: 'verde', hex: '#1FB51F', luz: '#4cff4c' },
+  yellow: { nome: 'amarelo', hex: '#F2C200', luz: '#ffe14d' },
+};
+
+/* ---------- desenhos do Fritzing (carregados uma vez) ---------- */
+const ARTE = {};
+export async function carregarArte(base = 'assets/fritzing/') {
+  if (ARTE.uno) return ARTE;
+  const ler = async (f) => (await fetch(base + f)).text();
+  const url = (txt) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(txt);
+  const [uno, proto, led, res] = await Promise.all(['arduino_Uno_Rev3_breadboard.svg',
+    'halfBreadboard.svg', 'LED-5mm-red-leg.svg', 'resistor_220.svg'].map(ler));
+  ARTE.uno = url(uno); ARTE.proto = url(proto); ARTE.resistor = url(res);
+  ARTE.led = {};
+  for (const [k, c] of Object.entries(CORES_LED)) ARTE.led[k] = url(led.replaceAll('#E60000', c.hex));
+  return ARTE;
+}
+
+/* ---------- layouts: deitado (PC) e em pé (celular) ---------- */
+const LAYOUTS = {
+  deitado: { uno: { x: 0, y: 34 }, proto: { x: 232, y: 34 }, vb: [-8, 0, 486, 196] },
+  empe: { proto: { x: 0, y: 14 }, uno: { x: 16, y: 184 }, vb: [-6, -2, 257, 344] },
+};
+
+export function criarBancada(caixa, opcoes = {}) {
+  caixa.classList.add('bancada');
+  caixa.innerHTML = '';
+  const palco = document.createElement('div');
+  palco.className = 'palco';
+  caixa.appendChild(palco);
+  const svg = el('svg', { class: 'palco-svg', role: 'img', 'aria-label': 'Bancada com Arduino Uno e protoboard' }, palco);
+  const camadaHtml = document.createElement('div');
+  camadaHtml.className = 'palco-html';
+  palco.appendChild(camadaHtml);
+
+  let layoutNome = 'deitado';
+  let L = LAYOUTS.deitado;
+  const g = {};
+  for (const n of ['fundo', 'rotulos', 'destaques', 'pecas', 'fios', 'energia', 'luz', 'esmaecer', 'alvos', 'cursor', 'previa'])
+    g[n] = el('g', { class: 'g-' + n }, svg);
+
+  const estado = {
+    pecas: [], segurando: null, fioInicio: null, virado: false,
+    permitir: new Set(), validar: null, aoMudar: null, removivel: false, alvosVisiveis: [],
+    cursor: null, foco: null,
+  };
+  let seq = 0;
+
+  /* ---------- coordenadas ---------- */
+  function pos(t) {
+    const f = lerFuro(t);
+    if (f) { const p = furoXY(f.linha, f.coluna); return { x: p.x + L.proto.x, y: p.y + L.proto.y }; }
+    const p = PINOS_UNO[t.split(':')[1]];
+    return { x: p.x + L.uno.x, y: p.y + L.uno.y };
+  }
+  function todosTerminais() {
+    const lista = [];
+    for (const l of 'WXABCDEFGHIJYZ') for (let c = 1; c <= 30; c++) if (existeFuro(l, c)) lista.push('bb:' + l + c);
+    for (const k of Object.keys(PINOS_UNO)) lista.push('uno:' + k);
+    return lista;
+  }
+  const TERMINAIS = todosTerminais();
+  function maisPerto(x, y, raio = PASSO * 0.75) {
+    let melhor = null, d0 = raio * raio;
+    for (const t of TERMINAIS) {
+      const p = pos(t); const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < d0) { d0 = d; melhor = t; }
+    }
+    return melhor;
+  }
+  function svgPonto(ev) {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  /** ponto do SVG -> pixels dentro do palco */
+  function telaPonto(p) {
+    const m = svg.getScreenCTM(); const r = palco.getBoundingClientRect();
+    return { x: p.x * m.a + m.e - r.left, y: p.y * m.d + m.f - r.top };
+  }
+
+  /* ---------- fundo: Uno + protoboard ---------- */
+  function desenharFundo() {
+    g.fundo.innerHTML = ''; g.rotulos.innerHTML = '';
+    el('image', { href: ARTE.uno, x: L.uno.x, y: L.uno.y, width: UNO.w, height: UNO.h }, g.fundo);
+    el('image', { href: ARTE.proto, x: L.proto.x, y: L.proto.y, width: PROTO.w, height: PROTO.h }, g.fundo);
+    // contornos das zonas do esqueleto: ARDUINO (roxo) e montagem da SAÍDA (verde)
+    el('rect', { x: L.uno.x - 3, y: L.uno.y - 3, width: UNO.w + 6, height: UNO.h + 6, rx: 6, class: 'zona zona-arduino' }, g.rotulos);
+    el('rect', { x: L.proto.x - 3, y: L.proto.y - 3, width: PROTO.w + 6, height: PROTO.h + 6, rx: 6, class: 'zona zona-saida' }, g.rotulos);
+    rotulo('Arduino Uno', L.uno.x + 2, L.uno.y - 8, 'arduino');
+    rotulo('Protoboard (placa de encaixe)', L.proto.x + 2, L.proto.y - 8, 'saida');
+  }
+  function rotulo(txt, x, y, tipo) {
+    const t = el('text', { x, y, class: 'rotulo rotulo-' + tipo }, g.rotulos);
+    t.textContent = txt;
+  }
+
+  /* ---------- peças ---------- */
+  function desenharPecas() {
+    g.pecas.innerHTML = ''; g.fios.innerHTML = '';
+    for (const p of estado.pecas) {
+      if (p.tipo === 'fio') desenharFio(p, g.fios);
+      else desenharPeca(p, g.pecas);
+    }
+  }
+  function corFio(p) {
+    const ids = [p.de, p.para].map((t) => t.split(':')[1]);
+    if (ids.some((i) => i && i.startsWith('GND'))) return '#1f2933';
+    if (ids.some((i) => i === '5V')) return '#e11d48';
+    return '#16a34a';
+  }
+  function caminhoFio(a, b) {
+    const topo = Math.min(a.y, b.y) - (layoutNome === 'deitado' ? 18 : 10);
+    return `M${a.x},${a.y} C${a.x},${topo} ${b.x},${topo} ${b.x},${b.y}`;
+  }
+  function desenharFio(p, pai) {
+    const a = pos(p.de), b = pos(p.para);
+    const grupo = el('g', { class: 'peca fio', 'data-id': p.id }, pai);
+    el('path', { d: caminhoFio(a, b), class: 'fio-borda' }, grupo);
+    el('path', { d: caminhoFio(a, b), class: 'fio-cor', stroke: corFio(p) }, grupo);
+    for (const q of [a, b]) el('circle', { cx: q.x, cy: q.y, r: 1.7, class: 'fio-ponta', fill: corFio(p) }, grupo);
+    return grupo;
+  }
+  function desenharPeca(p, pai, previa = false) {
+    const grupo = el('g', { class: 'peca ' + p.tipo + (previa ? ' previa' : ''), 'data-id': p.id || '' }, pai);
+    if (p.tipo === 'resistor') {
+      const a = pos(p.pernas[0]), b = pos(p.pernas[1]);
+      const k = (b.x - a.x) / 40.92;
+      el('image', { href: ARTE.resistor, x: a.x - 1 * k, y: a.y - 4.09 * k, width: 42.917 * k, height: 9.71 * k }, grupo);
+      p._centro = { x: (a.x + b.x) / 2, y: a.y };
+    } else if (p.tipo === 'led') {
+      const ka = pos(p.catodo), an = pos(p.anodo);
+      const esq = Math.min(ka.x, an.x);
+      const virado = an.x < ka.x;
+      const k = PASSO / 10, alturaPerna = 9;
+      const base = ka.y - alturaPerna;
+      for (const q of [ka, an]) el('line', { x1: q.x, y1: base - 1, x2: q.x, y2: q.y, class: 'perna' + (q === an ? ' perna-longa' : '') }, grupo);
+      const img = el('image', { href: ARTE.led[p.cor] || ARTE.led.red, x: esq - 6.29 * k, y: base - 35.81 * k,
+        width: 21.467 * k, height: 40.565 * k }, grupo);
+      if (virado) img.setAttribute('transform', `translate(${2 * esq + PASSO},0) scale(-1,1)`);
+      p._centro = { x: esq + PASSO / 2, y: base - 22 * k };
+      el('text', { x: an.x, y: an.y + 6.5, class: 'sinal sinal-mais' }, grupo).textContent = '+';
+      el('text', { x: ka.x, y: ka.y + 6.5, class: 'sinal sinal-menos' }, grupo).textContent = '−';
+    }
+    return grupo;
+  }
+
+  /* ---------- interação ---------- */
+  function terminalOcupado(t) {
+    return estado.pecas.some((p) => p.tipo !== 'fio' && terminaisDaPeca(p).includes(t));
+  }
+  function pecaSegurada(t) {
+    const s = estado.segurando;
+    if (!s || !t || !t.startsWith('bb:')) return null;
+    const pernas = pernasDaPeca(s.tipo, t, s.tipo === 'led' && estado.virado);
+    if (!pernas) return null;
+    const p = { tipo: s.tipo, cor: s.cor, ...pernas };
+    if (terminaisDaPeca(p).some(terminalOcupado)) return null;
+    return p;
+  }
+  function atualizarPrevia(t) {
+    g.previa.innerHTML = '';
+    if (estado.segurando) {
+      const p = pecaSegurada(t);
+      if (p) desenharPeca(p, g.previa, true);
+    } else if (estado.fioInicio && t) {
+      const a = pos(estado.fioInicio), b = pos(t);
+      el('path', { d: caminhoFio(a, b), class: 'fio-previa' }, g.previa);
+    }
+    if (t && (estado.segurando || estado.permitir.has('fio'))) {
+      const q = pos(t);
+      el('circle', { cx: q.x, cy: q.y, r: 3.2, class: 'furo-mira' }, g.previa);
+    }
+  }
+  function tentarColocar(p) {
+    const v = estado.validar ? estado.validar(p) : { ok: true };
+    if (!v.ok) { som('erro'); estado.aoErro?.(v.msg, p); return false; }
+    p.id = p.tipo[0] + ++seq;
+    estado.pecas.push(p);
+    som('encaixe');
+    desenharPecas();
+    estado.aoMudar?.(p);
+    return true;
+  }
+  function tocarTerminal(t) {
+    if (!t) return;
+    if (estado.segurando) {
+      const p = pecaSegurada(t);
+      if (!p) { som('erro'); estado.aoErro?.('Aí não cabe: escolha furos livres da protoboard.'); return; }
+      if (tentarColocar(p)) soltar();
+      return;
+    }
+    if (estado.aoTocarFuro && estado.aoTocarFuro(t)) return;
+    if (!estado.permitir.has('fio')) return;
+    if (!estado.fioInicio) { estado.fioInicio = t; som('clique'); atualizarPrevia(t); estado.aoMudar?.(null); return; }
+    if (t === estado.fioInicio) { estado.fioInicio = null; atualizarPrevia(null); return; }
+    const fio = { tipo: 'fio', de: estado.fioInicio, para: t };
+    estado.fioInicio = null;
+    g.previa.innerHTML = '';
+    tentarColocar(fio);
+  }
+  function soltar() {
+    estado.segurando = null;
+    g.previa.innerHTML = '';
+    caixa.classList.remove('segurando');
+    estado.aoSegurar?.(null);
+  }
+
+  svg.addEventListener('pointermove', (ev) => {
+    const q = svgPonto(ev);
+    atualizarPrevia(maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.75));
+  });
+  svg.addEventListener('pointerleave', () => atualizarPrevia(null));
+  svg.addEventListener('pointerup', (ev) => {
+    const q = svgPonto(ev);
+    const alvo = ev.target.closest && ev.target.closest('.peca:not(.previa)');
+    if (alvo && estado.removivel && !estado.segurando && !estado.fioInicio) {
+      const id = alvo.getAttribute('data-id');
+      estado.pecas = estado.pecas.filter((p) => p.id !== id);
+      som('clique'); desenharPecas(); estado.aoMudar?.(null); limparEnergia();
+      return;
+    }
+    tocarTerminal(maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.9));
+  });
+
+  // arrastar da gaveta: a peça vai junto com o dedo; soltar em cima da protoboard encaixa
+  function arrastarDaGaveta(ev, item) {
+    segurar(item);
+    const mover = (e) => { const q = svgPonto(e); atualizarPrevia(maisPerto(q.x, q.y, PASSO * 2)); };
+    const fim = (e) => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', fim);
+      if (estado.segurando !== item) return;   // o palco já tratou a soltura
+      const r = svg.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        const q = svgPonto(e); tocarTerminal(maisPerto(q.x, q.y, PASSO * 2));
+      }
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', fim);
+  }
+  function segurar(item) {
+    estado.segurando = item; estado.fioInicio = null;
+    caixa.classList.add('segurando');
+    som('clique');
+    estado.aoSegurar?.(item);
+  }
+
+  /* ---------- teclado (funciona em silêncio) ---------- */
+  function moverCursor(dx, dy) {
+    let f = lerFuro(estado.cursor || 'bb:C10') || { linha: 'C', coluna: 10 };
+    const ordem = 'WXABCDEFGHIJYZ';
+    let li = ordem.indexOf(f.linha) + dy, c = f.coluna + dx;
+    li = Math.max(0, Math.min(ordem.length - 1, li)); c = Math.max(1, Math.min(30, c));
+    if (!existeFuro(ordem[li], c)) c += dx || 1;
+    estado.cursor = 'bb:' + ordem[li] + Math.max(1, Math.min(30, c));
+    desenharCursor();
+    atualizarPrevia(estado.cursor);
+  }
+  function desenharCursor() {
+    g.cursor.innerHTML = '';
+    if (!estado.cursor) return;
+    const q = pos(estado.cursor);
+    el('rect', { x: q.x - 4, y: q.y - 4, width: 8, height: 8, rx: 2, class: 'cursor-teclado' }, g.cursor);
+  }
+
+  /* ---------- energia, luz, fumaça ---------- */
+  function limparEnergia() { g.energia.innerHTML = ''; g.luz.innerHTML = ''; caixa.classList.remove('com-energia'); }
+  function mostrarSimulacao(sim) {
+    limparEnergia();
+    for (const p of estado.pecas) {
+      if (!sim.ativos.has(p.id)) continue;
+      if (p.tipo === 'fio') el('path', { d: caminhoFio(pos(p.de), pos(p.para)), class: 'energia' }, g.energia);
+      if (p.tipo === 'resistor') {
+        const a = pos(p.pernas[0]), b = pos(p.pernas[1]);
+        el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'energia energia-fina' }, g.energia);
+      }
+    }
+    for (const p of estado.pecas.filter((x) => x.tipo === 'led')) {
+      const r = sim.leds[p.id]; if (!r) continue;
+      const c = p._centro;
+      if (r.estado === 'aceso') {
+        const cor = CORES_LED[p.cor]?.luz || '#fff';
+        el('circle', { cx: c.x, cy: c.y, r: 16, fill: cor, class: 'brilho' }, g.luz);
+        el('circle', { cx: c.x, cy: c.y, r: 6.5, fill: '#fff', class: 'brilho-miolo' }, g.luz);
+      } else if (r.estado === 'queimado') {
+        el('ellipse', { cx: c.x, cy: c.y + 2, rx: 7.5, ry: 11, class: 'queimado' }, g.luz);
+        for (let i = 0; i < 3; i++) el('circle', { cx: c.x + (i - 1) * 3, cy: c.y - 10, r: 3 + i, class: 'fumaca f' + i }, g.luz);
+      }
+    }
+    caixa.classList.add('com-energia');
+  }
+
+  /* ---------- guia: destaque, esmaecer, balão, mão ---------- */
+  function limparGuia() {
+    g.destaques.innerHTML = ''; g.esmaecer.innerHTML = ''; g.alvos.innerHTML = '';
+    camadaHtml.innerHTML = '';
+  }
+  /** Esmaece tudo menos os pontos/retângulos indicados (sem blur). */
+  function esmaecer(areas) {
+    g.esmaecer.innerHTML = '';
+    if (!areas || !areas.length) return;
+    const id = 'mask' + Math.random().toString(36).slice(2, 7);
+    const defs = el('defs', {}, g.esmaecer);
+    const mask = el('mask', { id }, defs);
+    el('rect', { x: -50, y: -50, width: 700, height: 700, fill: '#fff' }, mask);
+    for (const a of areas) {
+      if (a.r) el('circle', { cx: a.x, cy: a.y, r: a.r, fill: '#000' }, mask);
+      else el('rect', { x: a.x, y: a.y, width: a.w, height: a.h, rx: 4, fill: '#000' }, mask);
+    }
+    el('rect', { x: -50, y: -50, width: 700, height: 700, class: 'veu', mask: `url(#${id})` }, g.esmaecer);
+  }
+  function marcarFuros(terminais, classe = 'alvo') {
+    for (const t of terminais) { const q = pos(t); el('circle', { cx: q.x, cy: q.y, r: 3.6, class: classe }, g.alvos); }
+  }
+  function balao(texto, ponto, lado = 'auto', folga = 26) {
+    camadaHtml.querySelectorAll('.balao').forEach((b) => b.remove());
+    if (!texto) return;
+    const b = document.createElement('div');
+    b.className = 'balao';
+    b.innerHTML = texto;
+    camadaHtml.appendChild(b);
+    const p = telaPonto(ponto);
+    const W = palco.clientWidth, H = palco.clientHeight;
+    const bw = b.offsetWidth, bh = b.offsetHeight;
+    let emCima = lado === 'cima' || (lado === 'auto' && p.y + folga + 4 + bh > H);
+    let top = emCima ? p.y - bh - folga : p.y + folga;
+    if (top < 4) { top = p.y + folga; emCima = false; }
+    let left = Math.max(6, Math.min(W - bw - 6, p.x - bw / 2));
+    b.style.left = left + 'px'; b.style.top = top + 'px';
+    b.classList.add(emCima ? 'seta-baixo' : 'seta-cima');
+    b.style.setProperty('--seta-x', Math.max(18, Math.min(bw - 18, p.x - left)) + 'px');
+  }
+  let maoAnim = null;
+  function mao(de, para) {
+    camadaHtml.querySelectorAll('.mao').forEach((m) => m.remove());
+    maoAnim?.cancel();
+    if (!para) return;
+    const m = document.createElement('div');
+    m.className = 'mao'; m.setAttribute('aria-hidden', 'true');
+    m.innerHTML = MAO_SVG;
+    camadaHtml.appendChild(m);
+    const b = telaPonto(para);
+    const a = de ? (de.svg ? telaPonto(de.svg) : de) : { x: b.x + 40, y: b.y + 50 };
+    maoAnim = m.animate([
+      { transform: `translate(${a.x}px, ${a.y}px) scale(1)`, opacity: 0 },
+      { transform: `translate(${a.x}px, ${a.y}px) scale(1)`, opacity: 1, offset: 0.12 },
+      { transform: `translate(${b.x}px, ${b.y}px) scale(1)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(${b.x}px, ${b.y}px) scale(.85)`, opacity: 1, offset: 0.7 },
+      { transform: `translate(${b.x}px, ${b.y}px) scale(1)`, opacity: 0 },
+    ], { duration: 2200, iterations: Infinity, easing: 'ease-in-out' });
+  }
+  /** Ponto da gaveta (fora do svg) convertido para coordenadas do palco. */
+  function pontoDeElemento(elm) {
+    const r = elm.getBoundingClientRect(), p = palco.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - p.left, y: r.top + r.height / 2 - p.top };
+  }
+
+  /* ---------- câmera (celular: zoom no passo atual) ---------- */
+  function aplicarCamera() {
+    let [x, y, w, h] = L.vb;
+    if (estado.foco && layoutNome === 'empe') {
+      const f = estado.foco;
+      const pad = 14;
+      x = f.x - pad; y = f.y - pad; w = f.w + 2 * pad; h = f.h + 2 * pad;
+      const asp = palco.clientWidth / Math.max(1, palco.clientHeight);
+      if (w / h < asp) { const nw = h * asp; x -= (nw - w) / 2; w = nw; } else { const nh = w / asp; y -= (nh - h) / 2; h = nh; }
+    }
+    svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+  }
+  function escolherLayout() {
+    const novo = caixa.clientWidth < 700 && caixa.clientHeight > caixa.clientWidth * 0.6 ? 'empe' : 'deitado';
+    if (novo !== layoutNome || !g.fundo.firstChild) {
+      layoutNome = novo; L = LAYOUTS[novo];
+      caixa.dataset.layout = novo;
+      desenharFundo(); desenharPecas();
+    }
+    aplicarCamera();
+  }
+  const ro = new ResizeObserver(() => { escolherLayout(); estado.aoRedimensionar?.(); });
+  ro.observe(caixa);
+
+  document.addEventListener('keydown', teclado);
+  function teclado(ev) {
+    if (!caixa.isConnected) { document.removeEventListener('keydown', teclado); return; }
+    if (ev.target.closest && ev.target.closest('input,textarea')) return;
+    const mapa = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (mapa[ev.key] && (estado.segurando || estado.permitir.has('fio'))) { ev.preventDefault(); moverCursor(...mapa[ev.key]); }
+    else if (ev.key === ' ' && estado.gavetaAtual) { ev.preventDefault(); const it = estado.gavetaAtual(); if (it) { segurar(it); if (!estado.cursor) moverCursor(0, 0); } }
+    else if (ev.key === 'Enter' && estado.cursor && (estado.segurando || estado.fioInicio || estado.permitir.has('fio'))) {
+      ev.preventDefault(); ev.stopPropagation(); tocarTerminal(estado.cursor);
+    }
+  }
+
+  const api = window.__bancada = {
+    svg, palco, estado,
+    pos, telaPonto, pontoDeElemento, nomeTerminal,
+    get pecas() { return estado.pecas; },
+    definirPecas(lista) { estado.pecas = lista.map((p) => ({ ...p, id: p.id || p.tipo[0] + ++seq })); desenharPecas(); },
+    configurar(c) { Object.assign(estado, c); if (c.permitir) estado.permitir = new Set(c.permitir); },
+    segurar, arrastarDaGaveta, soltar,
+    virar() { estado.virado = !estado.virado; },
+    mostrarSimulacao, limparEnergia,
+    limparGuia, esmaecer, marcarFuros, balao, mao,
+    focar(area) { estado.foco = area; aplicarCamera(); },
+    areaDe(terminais, margem = 6) {
+      const ps = terminais.map(pos);
+      const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+      return { x: Math.min(...xs) - margem, y: Math.min(...ys) - margem - 22, w: Math.max(...xs) - Math.min(...xs) + 2 * margem, h: Math.max(...ys) - Math.min(...ys) + 2 * margem + 22 };
+    },
+    acenderFuros(lista) {
+      lista.forEach((t, i) => setTimeout(() => {
+        const q = pos(t); el('circle', { cx: q.x, cy: q.y, r: 3.4, class: 'furo-ligado' }, g.destaques); som('tique', i);
+      }, i * 180));
+    },
+    furosLigados,
+    destruir() { ro.disconnect(); maoAnim?.cancel(); document.removeEventListener('keydown', teclado); },
+    layout: () => layoutNome,
+  };
+  escolherLayout();
+  return api;
+}
+
+export const MAO_SVG = `<svg viewBox="0 0 48 56" width="54" height="63"><path d="M17 4c2.5 0 4.5 2 4.5 4.5V26l2-.5V18c0-2.4 1.9-4.3 4.3-4.3s4.2 1.9 4.2 4.3v8.6l1.7-.3V21c0-2.3 1.8-4.1 4.1-4.1s4.2 1.8 4.2 4.1v6.7l.7-.1c2.3 0 4.3 1.9 4.3 4.3v9.6C48 49 41.6 54 34 54H25c-4.2 0-8-2-10.5-5.4L4.3 34.4c-1.4-2-1-4.8 1-6.2 2-1.4 4.6-1 6 .9l1.4 1.9V8.5C12.7 6 14.6 4 17 4z" fill="#fff" stroke="#17324d" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
