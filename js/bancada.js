@@ -220,6 +220,16 @@ export function criarBancada(caixa, opcoes = {}) {
     g.previa.innerHTML = '';
     tentarColocar(fio);
   }
+  /** Larga a peça segurada ou o fio começado (ESC, botão direito ou toque fora). */
+  function cancelar() {
+    if (!estado.segurando && !estado.fioInicio) return false;
+    estado.fioInicio = null;
+    soltar();
+    som('clique');
+    estado.aoMudar?.(null, 'cancelou');
+    return true;
+  }
+  svg.addEventListener('contextmenu', (ev) => { if (cancelar()) ev.preventDefault(); });
   function soltar() {
     estado.segurando = null;
     g.previa.innerHTML = '';
@@ -241,7 +251,10 @@ export function criarBancada(caixa, opcoes = {}) {
       som('clique'); desenharPecas(); estado.aoMudar?.(null); limparEnergia();
       return;
     }
-    tocarTerminal(maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.9));
+    if (ev.button === 2) return;
+    const t = maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.9);
+    if (!t && (estado.segurando || estado.fioInicio)) { cancelar(); return; }
+    tocarTerminal(t);
   });
 
   // arrastar da gaveta: a peça vai junto com o dedo; soltar em cima da protoboard encaixa
@@ -405,6 +418,7 @@ export function criarBancada(caixa, opcoes = {}) {
   function teclado(ev) {
     if (!caixa.isConnected) { document.removeEventListener('keydown', teclado); return; }
     if (ev.target.closest && ev.target.closest('input,textarea')) return;
+    if (ev.key === 'Escape') { if (cancelar()) ev.preventDefault(); return; }
     const mapa = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (mapa[ev.key] && (estado.segurando || estado.permitir.has('fio'))) { ev.preventDefault(); moverCursor(...mapa[ev.key]); }
     else if (ev.key === ' ' && estado.gavetaAtual) { ev.preventDefault(); const it = estado.gavetaAtual(); if (it) { segurar(it); if (!estado.cursor) moverCursor(0, 0); } }
@@ -419,7 +433,7 @@ export function criarBancada(caixa, opcoes = {}) {
     get pecas() { return estado.pecas; },
     definirPecas(lista) { estado.pecas = lista.map((p) => ({ ...p, id: p.id || p.tipo[0] + ++seq })); desenharPecas(); },
     configurar(c) { Object.assign(estado, c); if (c.permitir) estado.permitir = new Set(c.permitir); },
-    segurar, arrastarDaGaveta, soltar,
+    segurar, arrastarDaGaveta, soltar, cancelar,
     virar() { estado.virado = !estado.virado; },
     mostrarSimulacao, limparEnergia,
     limparGuia, esmaecer, marcarFuros, balao, mao,

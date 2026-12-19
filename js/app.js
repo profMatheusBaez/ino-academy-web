@@ -96,7 +96,7 @@ function fase(uid, idx) {
     <main class="area"></main>
     <footer class="rodape"><div class="rodape-dentro">
       <div class="feedback"><span class="fb-icone"></span><div><b class="fb-titulo"></b><p class="fb-texto"></p></div></div>
-      <span class="teclas">Teclas: <kbd>ENTER</kbd> continua · <kbd>ESPAÇO</kbd> pega a peça · <kbd>← →</kbd> movem</span>
+      <span class="teclas">Teclas: <kbd>ENTER</kbd> continua · <kbd>ESPAÇO</kbd> pega a peça · <kbd>← →</kbd> movem · <kbd>ESC</kbd> solta</span>
       <button class="principal" disabled>CONTINUAR</button></div></footer></div>`;
   ligarSom();
   const area = app.querySelector('.area'), rodape = app.querySelector('.rodape');
