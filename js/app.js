@@ -16,9 +16,9 @@ const prog = JSON.parse(localStorage.getItem('ino-progresso') || '{"feitas":{},"
 const salvarProg = () => localStorage.setItem('ino-progresso', JSON.stringify(prog));
 const feita = (u, f) => !!prog.feitas[u + '/' + f];
 const unidadeFeita = (u) => UNIDADES[u].fases.every((f) => feita(u, f.id));
-/* módulos todos abertos; dentro do módulo, cada unidade abre quando a anterior termina */
-const unidadeAberta = (u) => { const l = unidadesDoModulo(UNIDADES[u].modulo); const i = l.indexOf(u); return i <= 0 || unidadeFeita(l[i - 1]); };
-const liberada = (u, idx) => unidadeAberta(u) && (idx === 0 || feita(u, UNIDADES[u].fases[idx - 1].id));
+/* Acesso livre às unidades e fases para testes. O progresso continua salvo. */
+const unidadeAberta = (u) => !!UNIDADES[u];
+const liberada = (u, idx) => !!UNIDADES[u]?.fases[idx];
 const fasesFeitas = (setor) => unidadesDoModulo(setor).reduce((n, u) => n + UNIDADES[u].fases.filter((f) => feita(u, f.id)).length, 0);
 
 function topo(conteudo = '') {
