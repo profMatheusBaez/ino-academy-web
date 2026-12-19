@@ -354,3 +354,17 @@ b { font-weight: 900; }
 @keyframes ondas { from { opacity: .35; } to { opacity: 1; } }
 .vaga-alvo { fill: rgba(255,179,0,.12); }
 .painel-sim [hidden] { display: none !important; }
+
+/* ---------- código com cores do VS Code (Dark+) e uma caixa por vez ---------- */
+.editor.vscode { background: #1e1e1e; border-color: #333; color: #d4d4d4; }
+.vscode .c-kw { color: #569cd6; } .vscode .c-ctl { color: #c586c0; } .vscode .c-fn { color: #dcdcaa; }
+.vscode .c-num { color: #b5cea8; } .vscode .c-str { color: #ce9178; } .vscode .c-com { color: #6a9955; }
+.vscode .c-const { color: #4fc1ff; } .vscode .c-tipo { color: #4ec9b0; } .vscode .c-var { color: #9cdcfe; } .vscode .c-pont { color: #d4d4d4; }
+.vscode .linha-atual { background: rgba(255,255,255,.06); border-radius: 6px; }
+.vscode .slot { display: inline-block; min-width: 3.2em; background: #2a2d2e; border: 3px dashed #6b7280; color: #d4d4d4; border-radius: 9px; padding: 0 .35em; line-height: 1.45; text-align: center; }
+.vscode .slot.futuro { border: 0; border-bottom: 3px solid #4b5563; background: transparent; border-radius: 0; min-width: 2.4em; }
+.vscode .slot.ativo { border: 3px solid #ffd54a; background: #3a3420; animation: brilhoSlot 1s ease-in-out infinite; }
+.vscode .slot.cheio { border: 2px solid transparent; background: rgba(78,201,176,.14); animation: encaixou .5s ease-out; }
+.vscode .slot.errado { border-color: #f14c4c !important; background: #4b1d1d; }
+@keyframes brilhoSlot { 0%, 100% { box-shadow: 0 0 0 2px rgba(255,213,74,.35), 0 0 8px 2px rgba(255,213,74,.35); } 50% { box-shadow: 0 0 0 5px rgba(255,213,74,.6), 0 0 22px 8px rgba(255,213,74,.55); } }
+@keyframes encaixou { from { background: rgba(78,201,176,.6); } to { background: rgba(78,201,176,.14); } }

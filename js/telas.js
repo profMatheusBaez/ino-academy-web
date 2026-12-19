@@ -9,6 +9,7 @@ import { criarCena } from './cenas.js';
 import { criarBancada, carregarArte, CORES_LED, MAO_SVG } from './bancada.js';
 import { simular, mesmaPeca, terminaisDaPeca, furosLigados, MOTIVOS } from './circuito.js';
 import { som } from './som.js';
+import { realcar } from './realce.js';
 
 export const md = (t = '') => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
   .replace(/__(.+?)__/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>')
@@ -276,7 +277,7 @@ function dicaDe(slot) { return /^\d+$/.test(slot.certo) ? DICAS_SLOT.pino(slot.c
 function telaCodigo(area, tela, ctx) {
   const modo = tela.modo;
   area.innerHTML = `<div class="cartao codigo-cartao"><div class="bancada-titulo">${md(tela.titulo)}</div>
-    <div class="codigo-corpo"><pre class="editor"></pre><div class="explicacoes"></div></div>
+    <div class="codigo-corpo"><pre class="editor vscode"></pre><div class="explicacoes"></div></div>
     <div class="bandeja-titulo"></div><div class="bandeja"></div></div>`;
   const editor = area.querySelector('.editor'), bandeja = area.querySelector('.bandeja');
   const expl = area.querySelector('.explicacoes'), btitulo = area.querySelector('.bandeja-titulo');
@@ -284,20 +285,18 @@ function telaCodigo(area, tela, ctx) {
   const linhaDe = (l, li) => {
     const d = h(`<div class="linha" data-linha="${li}"><span class="recuo">  </span></div>`);
     l.partes.forEach((pt) => {
-      if (typeof pt === 'string') d.appendChild(h(`<span class="tk">${pt.replace(/</g, '&lt;')}</span>`));
+      if (typeof pt === 'string') d.insertAdjacentHTML('beforeend', realcar(pt));
       else {
-        const s = h(`<button class="slot" aria-label="espaço vazio">&nbsp;</button>`);
-        const info = { el: s, slot: pt, valor: null, linha: li };
-        s.addEventListener('click', () => { if (modo === 'livre') ativar(slots.indexOf(info)); });
-        slots.push(info); d.appendChild(s);
+        const s = h(`<span class="slot futuro" aria-label="espaço a completar">&nbsp;</span>`);
+        slots.push({ el: s, slot: pt, valor: null, linha: li }); d.appendChild(s);
       }
     });
     return d;
   };
   const bloco = (cab, secao) => {
-    editor.appendChild(h(`<div class="linha cab"><span class="kw">void</span> <span class="fn">${cab}</span>() {</div>`));
+    editor.appendChild(h(`<div class="linha cab">${realcar(`void ${cab}() {`)}</div>`));
     tela.linhas.forEach((l, li) => { if (l.secao === secao) editor.appendChild(linhaDe(l, li)); });
-    editor.appendChild(h(`<div class="linha cab">}</div>`));
+    editor.appendChild(h(`<div class="linha cab">${realcar('}')}</div>`));
   };
   bloco('setup', 'setup'); editor.appendChild(h('<div class="linha vazia"> </div>')); bloco('loop', 'loop');
   tela.linhas.forEach((l, li) => {
@@ -307,11 +306,11 @@ function telaCodigo(area, tela, ctx) {
   let ativo = -1;
   function ativar(k) {
     ativo = k;
-    slots.forEach((s, j) => s.el.classList.toggle('ativo', j === k));
+    slots.forEach((s, j) => { s.el.classList.toggle('ativo', j === k); s.el.classList.toggle('futuro', j > k && s.valor === null); });
     bandeja.innerHTML = ''; area.querySelectorAll('.codigo-cartao > .balao, .codigo-cartao > .mao').forEach((e) => e.remove());
     if (k < 0) { btitulo.textContent = ''; return; }
     const s = slots[k];
-    btitulo.innerHTML = modo === 'livre' ? 'Escolha a peça para o espaço marcado:' : 'Toque na peça que completa a linha:';
+    btitulo.innerHTML = 'Toque na peça que completa a caixa que pisca:';
     s.slot.opcoes.forEach((op) => {
       const b = h(`<button class="ficha">${op}</button>`);
       b.addEventListener('click', () => escolher(op, b));
@@ -325,7 +324,7 @@ function telaCodigo(area, tela, ctx) {
   }
   function escolher(op, botao) {
     const s = slots[ativo];
-    if (modo !== 'livre' && op !== s.slot.certo) {
+    if (op !== s.slot.certo) {   // só avança quando a peça está certa
       som('erro'); botao.classList.add('tremer'); setTimeout(() => botao.classList.remove('tremer'), 400);
       const cart = area.querySelector('.codigo-cartao');
       cart.querySelectorAll(':scope > .balao').forEach((e) => e.remove());
@@ -333,16 +332,15 @@ function telaCodigo(area, tela, ctx) {
       return;
     }
     som('encaixe');
-    s.valor = op; s.el.textContent = op; s.el.classList.add('cheio'); s.el.classList.remove('errado');
+    s.valor = op; s.el.innerHTML = realcar(op); s.el.classList.add('cheio'); s.el.classList.remove('errado');
     const linhaOk = slots.filter((x) => x.linha === s.linha).every((x) => x.valor !== null);
-    if (linhaOk && modo !== 'livre') expl.querySelector(`[data-linha="${s.linha}"]`).classList.add('visivel');
+    if (linhaOk) expl.querySelector(`[data-linha="${s.linha}"]`).classList.add('visivel');
     const prox = slots.findIndex((x) => x.valor === null);
     if (prox >= 0) ativar(prox);
     else {
       ativar(-1);
       salvar();
-      if (modo === 'livre') ctx.botao('VERIFICAR', true, verificar);
-      else ctx.acerto('Código pronto! O Arduino vai seguir essas linhas.');
+      ctx.acerto('Código pronto! O Arduino vai seguir essas linhas.');
     }
   }
   function salvar() {
@@ -358,7 +356,7 @@ function telaCodigo(area, tela, ctx) {
     erradas.forEach((s) => s.el.classList.add('errado'));
     ctx.erro(dicaDe(erradas[0].slot), { aoTentar() { ativar(slots.indexOf(erradas[0])); ctx.botao('VERIFICAR', false); } });
   }
-  ctx.botao(modo === 'livre' ? 'VERIFICAR' : 'CONTINUAR', false);
+  ctx.botao('CONTINUAR', false);
   ativar(0);
   ctx.aoRedimensionar = () => { if (modo === 'guiado' && ativo >= 0) ativar(ativo); };
 }
@@ -370,7 +368,7 @@ async function telaSimular(area, tela, ctx) {
   area.innerHTML = `<div class="montagem">
     <div class="cartao bancada-cartao"><div class="bancada-titulo">${md(tela.titulo)}</div><div class="bancada-caixa"></div></div>
     <aside class="cartao gaveta mini-codigo"><h3>Seu código</h3>
-      <pre class="editor pequeno"><span class="kw">void</span> <span class="fn">setup</span>() {\n  pinMode(${c.modoPino}, ${c.modo});\n}\n\n<span class="kw">void</span> <span class="fn">loop</span>() {\n  digitalWrite(${c.escrevePino}, ${c.valor});\n}</pre>
+      <pre class="editor vscode pequeno">${realcar(`void setup() {\n  pinMode(${c.modoPino}, ${c.modo});\n}\n\nvoid loop() {\n  digitalWrite(${c.escrevePino}, ${c.valor});\n}`)}</pre>
       <div class="cena-final"></div></aside></div>`;
   const B = criarBancada(area.querySelector('.bancada-caixa'));
   B.definirPecas(ctx.dados.pecas || []);

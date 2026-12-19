@@ -80,7 +80,6 @@ async function jogar(nomeDisp, viewport, toque) {
               for (let j = 0; j < cnt; j++) if ((await fichas.nth(j).textContent()) === certoTxt) { await fichas.nth(j).click(); break; }
               await esperar(90);
             }
-            if (tela.modo === 'livre' || tela.modo === 'desafio') await principal();
             await certo(); await print(nome + '-pronto'); await principal();
           } else if (tela.tipo === 'simular2') {
             await esperar(800); await print(nome);

@@ -91,7 +91,6 @@ async function jogar(nomeDisp, viewport, toque) {
         for (const l of tela.linhas) for (const pt of l.partes) if (typeof pt === 'object') {
           await page.click(`.ficha >> text="${pt.certo}"`); await esperar(200);
         }
-        if (tela.modo === 'livre') await principal();
         await certo(); await print(nome + '-pronto'); await principal();
       } else if (tela.tipo === 'simular') {
         await principal(); await certo(); await print(nome + '-aceso'); await principal();

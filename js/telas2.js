@@ -11,6 +11,7 @@ import { planejarKit, confere, conferirMontagem } from './kit.js';
 import { gerarLinhas, montarCodigo } from './codigo_slots.js';
 import { criarArduino, novoHardware } from './vm.js';
 import { md, guiaHtml } from './telas.js';
+import { realcar } from './realce.js';
 import { som, somLigado } from './som.js';
 
 const h = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
@@ -150,9 +151,8 @@ function dica(slot, linha) {
 export function telaCodigo2(area, tela, ctx) {
   const modo = tela.modo;
   const linhas = gerarLinhas(tela.solucao, QUANTOS[modo], tela.painel);
-  const ajuda = modo === 'guiado' || modo === 'destaque';
   area.innerHTML = `<div class="cartao codigo-cartao"><div class="bancada-titulo">${md(tela.titulo)}</div>
-    <div class="codigo-corpo"><pre class="editor ${linhas.length > 14 ? 'longo' : ''}"></pre><div class="explicacoes"><div class="explica visivel vazia"><p>Toque num espaço marcado para ver o que a linha faz.</p></div></div></div>
+    <div class="codigo-corpo"><pre class="editor vscode ${linhas.length > 14 ? 'longo' : ''}"></pre><div class="explicacoes"></div></div>
     <div class="bandeja-titulo"></div><div class="bandeja"></div></div>`;
   const editor = area.querySelector('.editor'), bandeja = area.querySelector('.bandeja');
   const expl = area.querySelector('.explicacoes'), btitulo = area.querySelector('.bandeja-titulo');
@@ -160,12 +160,11 @@ export function telaCodigo2(area, tela, ctx) {
   linhas.forEach((l, li) => {
     const d = h(`<div class="linha" data-linha="${li}"><span class="recuo">${l.recuo}</span></div>`);
     for (const pt of l.partes) {
-      if (typeof pt === 'string') { const s = document.createElement('span'); s.className = 'tk'; s.textContent = pt; d.appendChild(s); }
+      if (typeof pt === 'string') d.insertAdjacentHTML('beforeend', realcar(pt));
       else {
-        const s = h('<button class="slot" aria-label="espaço vazio">&nbsp;</button>');
-        const info = { el: s, slot: pt, valor: null, linha: li };
-        s.addEventListener('click', () => ativar(slots.indexOf(info)));
-        slots.push(info); d.appendChild(s);
+        // só a caixa da vez aparece; as próximas ficam como um traço apagado
+        const s = h('<span class="slot futuro" aria-label="espaço a completar">&nbsp;</span>');
+        slots.push({ el: s, slot: pt, valor: null, linha: li }); d.appendChild(s);
       }
     }
     if (!l.partes.length) d.innerHTML += '&nbsp;';
@@ -180,14 +179,15 @@ export function telaCodigo2(area, tela, ctx) {
   }
   function ativar(k) {
     ativo = k;
-    slots.forEach((s, j) => s.el.classList.toggle('ativo', j === k));
+    slots.forEach((s, j) => { s.el.classList.toggle('ativo', j === k); s.el.classList.toggle('futuro', j > k && s.valor === null); });
+    editor.querySelectorAll('.linha').forEach((d) => d.classList.toggle('linha-atual', k >= 0 && +d.dataset.linha === slots[k].linha));
     bandeja.innerHTML = '';
     area.querySelectorAll('.codigo-cartao > .balao, .codigo-cartao > .mao').forEach((e) => e.remove());
     if (k < 0) { btitulo.textContent = ''; return; }
     const s = slots[k];
     s.el.scrollIntoView({ block: 'nearest' });
     mostrarExplicacao(s.linha);
-    btitulo.textContent = 'Toque na peça que completa o espaço marcado:';
+    btitulo.textContent = 'Toque na peça que completa a caixa que pisca:';
     s.slot.opcoes.forEach((op) => {
       const b = h(`<button class="ficha">${op}</button>`);
       b.addEventListener('click', () => escolher(op, b));
@@ -198,33 +198,26 @@ export function telaCodigo2(area, tela, ctx) {
   }
   function escolher(op, botao) {
     const s = slots[ativo];
-    if (ajuda && op !== s.slot.certo) {
+    if (op !== s.slot.certo) {   // só avança quando a peça está certa
       som('erro'); botao.classList.add('tremer'); setTimeout(() => botao.classList.remove('tremer'), 400);
+      s.el.classList.add('errado'); setTimeout(() => s.el.classList.remove('errado'), 600);
       const cart = area.querySelector('.codigo-cartao');
       cart.querySelectorAll(':scope > .balao').forEach((e) => e.remove());
-      cart.appendChild(h(`<div class="balao fixo">⚠️ ${md(dica(s.slot, linhas[s.linha]))}</div>`));
+      const msg = modo === 'desafio' ? 'Não é essa peça. Lembre da sua montagem e tente outra.' : dica(s.slot, linhas[s.linha]);
+      cart.appendChild(h(`<div class="balao fixo">⚠️ ${md(msg)}</div>`));
       return;
     }
     som('encaixe');
-    s.valor = op; s.el.textContent = op; s.el.classList.add('cheio'); s.el.classList.remove('errado');
-    const prox = slots.findIndex((x, j) => x.valor === null && j > ativo);
-    const prox2 = prox >= 0 ? prox : slots.findIndex((x) => x.valor === null);
-    if (prox2 >= 0) ativar(prox2);
+    s.valor = op; s.el.innerHTML = realcar(op); s.el.classList.add('cheio');
+    const prox = slots.findIndex((x) => x.valor === null);
+    if (prox >= 0) ativar(prox);
     else {
-      ativar(-1); salvar();
-      if (ajuda) { ctx.dados.codigoCerto = true; ctx.acerto('Código pronto! O Arduino vai seguir essas linhas.'); }
-      else ctx.botao('VERIFICAR', true, verificar);
+      ativar(-1); expl.innerHTML = '<div class="explica visivel vazia"><p>✔ Todas as linhas completas.</p></div>';
+      ctx.dados.codigo = montarCodigo(linhas, slots.map((x) => x.valor)); ctx.dados.codigoCerto = true;
+      ctx.acerto('Código pronto! O Arduino vai seguir essas linhas.');
     }
   }
-  function salvar() { ctx.dados.codigo = montarCodigo(linhas, slots.map((s) => s.valor)); }
-  function verificar() {
-    const erradas = slots.filter((s) => s.valor !== s.slot.certo);
-    if (!erradas.length) { ctx.dados.codigoCerto = true; return ctx.acerto('Código certo! Vamos testar.'); }
-    erradas.forEach((s) => s.el.classList.add('errado'));
-    ctx.erro(`${erradas.length === 1 ? 'Um espaço está errado' : erradas.length + ' espaços estão errados'}. ${dica(erradas[0].slot, linhas[erradas[0].linha])}`,
-      { aoTentar() { ativar(slots.indexOf(erradas[0])); ctx.botao('VERIFICAR', false); } });
-  }
-  ctx.botao(ajuda ? 'CONTINUAR' : 'VERIFICAR', false);
+  ctx.botao('CONTINUAR', false);
   ativar(0);
   ctx.aoRedimensionar = () => { if (modo === 'guiado' && ativo >= 0) ativar(ativo); };
 }
@@ -238,8 +231,8 @@ export async function telaSimular2(area, tela, ctx) {
     <div class="cartao bancada-cartao"><div class="bancada-titulo">${md(tela.titulo)}<span class="contador relogio"></span></div><div class="bancada-caixa"></div></div>
     <aside class="cartao gaveta painel-sim"><h3>Mexa aqui</h3><div class="controles"></div>
       <h3 class="titulo-serial" hidden>Monitor Serial</h3><pre class="serial" hidden></pre>
-      <details class="ver-codigo"><summary>Ver o seu código</summary><pre class="editor pequeno"></pre></details></aside></div>`;
-  area.querySelector('.ver-codigo pre').textContent = codigo;
+      <details class="ver-codigo"><summary>Ver o seu código</summary><pre class="editor vscode pequeno"></pre></details></aside></div>`;
+  area.querySelector('.ver-codigo pre').innerHTML = realcar(codigo);
   const B = criarBancada(area.querySelector('.bancada-caixa'));
   B.configurar({ modulos: plano.modulos, permitir: [], validar: () => ({ ok: false }) });
   const pecas = ctx.dados.pecas?.length ? ctx.dados.pecas : plano.alvos.map((a, i) => ({ id: 'r' + i, ...a }));
