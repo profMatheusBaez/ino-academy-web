@@ -21,7 +21,7 @@ async function jogar(nomeDisp, viewport, toque) {
   const erros = [];
   let onde = '';
   page.on('console', (m) => { if (m.type() === 'error') erros.push(onde + ' · ' + m.text()); });
-  page.on('pageerror', (e) => erros.push(onde + ' · ' + String(e)));
+  page.on('pageerror', (e) => erros.push(onde + ' · ' + String(e) + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' ')));
   let n = 0;
   const principal = async () => { await page.waitForSelector('.principal:not([disabled])', { timeout: 8000 }); await page.click('.principal'); await esperar(250); };
   const pontoTela = (t) => page.evaluate((t) => { const B = window.__bancada; const p = B.pos(t); const m = B.svg.getScreenCTM(); return { x: p.x * m.a + m.e, y: p.y * m.d + m.f }; }, t);

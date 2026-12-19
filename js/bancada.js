@@ -9,7 +9,7 @@
 import { PASSO, PROTO, UNO, PINOS_UNO, furoXY, existeFuro, lerFuro, pernasDaPeca,
   terminaisDaPeca, furosLigados, nomeTerminal } from './circuito.js';
 import { som } from './som.js';
-import { MODULOS, corpoModulo, pinosDoCabo } from './modulos.js';
+import { MODULOS, corpoModulo, pinosDoCabo, definirArteModulos, ARQUIVOS_MOD } from './modulos.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, pai) => {
@@ -36,6 +36,9 @@ export async function carregarArte(base = 'assets/fritzing/') {
   ARTE.uno = url(uno); ARTE.proto = url(proto); ARTE.resistor = url(res);
   ARTE.led = {};
   for (const [k, c] of Object.entries(CORES_LED)) ARTE.led[k] = url(led.replaceAll('#E60000', c.hex));
+  const nomes = Object.keys(ARQUIVOS_MOD);
+  const textos = await Promise.all(nomes.map((k) => ler(ARQUIVOS_MOD[k])));
+  definirArteModulos(Object.fromEntries(nomes.map((k, i) => [k, textos[i]])));
   return ARTE;
 }
 
@@ -72,13 +75,14 @@ export function criarBancada(caixa, opcoes = {}) {
   /* ---------- coordenadas ---------- */
   /** Vaga de cada módulo do kit na bancada (abaixo do Uno/protoboard). */
   function vagas() {
-    const v = {}; let x = 0, y = layoutNome === 'deitado' ? 214 : 350, col = 0;
+    // fileira de baixo; sobra espaço entre os módulos para os fios passarem
+    const v = {}; let x = 4, y = layoutNome === 'deitado' ? 220 : 356, col = 4, alt = 0;
     for (const [k, tipo] of Object.entries(estado.modulos)) {
       const m = MODULOS[tipo];
-      if (layoutNome === 'deitado') { v[k] = { x, y }; x += m.w + 14; }
-      else { if (col + m.w > 250) { col = 0; y += 90; } v[k] = { x: col, y }; col += m.w + 10; }
+      if (layoutNome === 'deitado') { v[k] = { x, y }; x += m.w + 26; alt = Math.max(alt, m.h); }
+      else { if (col > 4 && col + m.w > 246) { col = 4; y += alt + 26; alt = 0; } v[k] = { x: col, y }; col += m.w + 22; alt = Math.max(alt, m.h); }
     }
-    estado._fundoMod = layoutNome === 'deitado' ? 214 + 80 : y + 90;
+    estado._fundoMod = y + alt + 12;
     return v;
   }
   function pos(t) {
@@ -86,7 +90,7 @@ export function criarBancada(caixa, opcoes = {}) {
       const [, k, pino] = t.split(':');
       const v = vagas()[k]; const m = MODULOS[estado.modulos[k]];
       const pp = m.pinos.find((q) => q.id === pino);
-      return { x: v.x + pp.x, y: v.y + 2.6 };
+      return { x: v.x + pp.x, y: v.y + pp.y };
     }
     const f = lerFuro(t);
     if (f) { const p = furoXY(f.linha, f.coluna); return { x: p.x + L.proto.x, y: p.y + L.proto.y }; }
@@ -155,7 +159,39 @@ export function criarBancada(caixa, opcoes = {}) {
     if (ids.some((i) => i === '5V')) return '#e11d48';
     return '#16a34a';
   }
-  function caminhoFio(a, b) {
+  /** Liga pontos com cantos arredondados. */
+  function polilinha(pts, r = 3) {
+    let dd = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [px, py] = pts[i - 1], [x, y] = pts[i], [nx, ny] = pts[i + 1];
+      const k1 = Math.min(r, Math.hypot(x - px, y - py) / 2), k2 = Math.min(r, Math.hypot(nx - x, ny - y) / 2);
+      const ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y);
+      dd += ` L${x - ux * k1},${y - uy * k1} Q${x},${y} ${x + vx * k2},${y + vy * k2}`;
+    }
+    return dd + ` L${pts[pts.length - 1][0]},${pts[pts.length - 1][1]}`;
+  }
+  /** Fio de um pino de módulo até o Arduino: sai pelo lado do pino, contorna o módulo e a placa. */
+  function rotaModulo(tm, a, b) {
+    const [, k, id] = tm.split(':');
+    const v = vagas()[k], m = MODULOS[estado.modulos[k]], pp = m.pinos.find((q) => q.id === id);
+    const f = (b.x * 0.37 + a.x * 0.11) % 8;
+    const pts = [[a.x, a.y]];
+    const acima = v.y - 7 - f * 0.6;
+    if (pp.lado === 'baixo') {
+      const y1 = v.y + m.h + 5 + f * 0.5, x1 = v.x + m.w + 5 + f * 0.7;
+      pts.push([a.x, y1], [x1, y1], [x1, acima]);
+    } else pts.push([a.x, acima]);
+    const ult = pts[pts.length - 1];
+    if (b.y < L.uno.y + 20) {          // pinos de cima do Arduino: corredor ao lado da placa
+      const cx = layoutNome === 'deitado' ? L.uno.x + 216 + f : L.uno.x - 4 - f;
+      const ty = b.y - 6 - f * 0.6;
+      pts.push([cx, ult[1]], [cx, ty], [b.x, ty], [b.x, b.y]);
+    } else pts.push([b.x, ult[1]], [b.x, b.y]);
+    return polilinha(pts);
+  }
+  function caminhoFio(a, b, ta, tb) {
+    if (ta?.startsWith('mod:') && tb?.startsWith('uno:')) return rotaModulo(ta, a, b);
+    if (tb?.startsWith('mod:') && ta?.startsWith('uno:')) return rotaModulo(tb, b, a);
     if (Math.abs(a.y - b.y) > 60) {        // fio até um módulo lá embaixo: desce em curva
       const [c, d] = a.y < b.y ? [a, b] : [b, a];
       if (c.y < L.uno.y + 20 && d.y > L.uno.y + 140) {
@@ -184,8 +220,9 @@ export function criarBancada(caixa, opcoes = {}) {
   function desenharFio(p, pai) {
     const a = pos(p.de), b = pos(p.para);
     const grupo = el('g', { class: 'peca fio', 'data-id': p.id }, pai);
-    el('path', { d: caminhoFio(a, b), class: 'fio-borda' }, grupo);
-    el('path', { d: caminhoFio(a, b), class: 'fio-cor', stroke: corFio(p) }, grupo);
+    const d = caminhoFio(a, b, p.de, p.para);
+    el('path', { d, class: 'fio-borda' }, grupo);
+    el('path', { d, class: 'fio-cor', stroke: corFio(p) }, grupo);
     for (const q of [a, b]) el('circle', { cx: q.x, cy: q.y, r: 1.7, class: 'fio-ponta', fill: corFio(p) }, grupo);
     return grupo;
   }
@@ -195,7 +232,7 @@ export function criarBancada(caixa, opcoes = {}) {
     const cores = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#1f2933'];
     (pinosDoCabo(p.inicio, p.n) || []).forEach((u, i) => {
       const b = pos(u); const a2 = { x: a.x - 6 + i * 12 / (p.n - 1), y: a.y };
-      el('path', { d: caminhoFio(a2, b), class: 'fio-cor', stroke: cores[i % 8], 'stroke-width': 1.2 }, grupo);
+      el('path', { d: caminhoFio(a2, b, p.de, u), class: 'fio-cor', stroke: cores[i % 8], 'stroke-width': 1.2 }, grupo);
     });
     return grupo;
   }
@@ -253,7 +290,7 @@ export function criarBancada(caixa, opcoes = {}) {
       if (p) desenharPeca(p, g.previa, true);
     } else if (estado.fioInicio && t) {
       const a = pos(estado.fioInicio), b = pos(t);
-      el('path', { d: caminhoFio(a, b), class: 'fio-previa' }, g.previa);
+      el('path', { d: caminhoFio(a, b, estado.fioInicio, t), class: 'fio-previa' }, g.previa);
     }
     if (t && (estado.segurando || estado.permitir.has('fio'))) {
       const q = pos(t);
@@ -325,6 +362,7 @@ export function criarBancada(caixa, opcoes = {}) {
   });
   window.addEventListener('pointerup', () => { if (modApertado !== null) { estado.aoPressionarModulo?.(modApertado, false); modApertado = null; } });
   svg.addEventListener('pointerup', (ev) => {
+    if (arrastou) return;              // foi um arraste da câmera, não um toque
     const q = svgPonto(ev);
     const alvo = ev.target.closest && ev.target.closest('.peca:not(.previa)');
     const tPerto = maisPerto(q.x, q.y, PASSO * 0.9);
@@ -423,12 +461,12 @@ export function criarBancada(caixa, opcoes = {}) {
     const id = 'mask' + Math.random().toString(36).slice(2, 7);
     const defs = el('defs', {}, g.esmaecer);
     const mask = el('mask', { id }, defs);
-    el('rect', { x: -50, y: -50, width: 700, height: 700, fill: '#fff' }, mask);
+    el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#fff' }, mask);
     for (const a of areas) {
       if (a.r) el('circle', { cx: a.x, cy: a.y, r: a.r, fill: '#000' }, mask);
       else el('rect', { x: a.x, y: a.y, width: a.w, height: a.h, rx: 4, fill: '#000' }, mask);
     }
-    el('rect', { x: -50, y: -50, width: 700, height: 700, class: 'veu', mask: `url(#${id})` }, g.esmaecer);
+    el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, class: 'veu', mask: `url(#${id})` }, g.esmaecer);
   }
   function marcarFuros(terminais, classe = 'alvo') {
     for (const t of terminais) { const q = pos(t); el('circle', { cx: q.x, cy: q.y, r: 3.6, class: classe }, g.alvos); }
@@ -443,12 +481,24 @@ export function criarBancada(caixa, opcoes = {}) {
     const p = telaPonto(ponto);
     const W = palco.clientWidth, H = palco.clientHeight;
     const bw = b.offsetWidth, bh = b.offsetHeight;
-    let emCima = lado === 'cima' || (lado === 'auto' && p.y + folga + 4 + bh > H);
-    let top = emCima ? p.y - bh - folga : p.y + folga;
-    if (top < 4) { top = p.y + folga; emCima = false; }
-    let left = Math.max(6, Math.min(W - bw - 6, p.x - bw / 2));
+    // o balão nunca cobre os pontos marcados (pinos e furos do passo) nem os pinos do Arduino em foco
+    const pr = palco.getBoundingClientRect();
+    const evitar = [...g.alvos.querySelectorAll('*'), ...g.destaques.querySelectorAll('*')].map((e) => {
+      const r = e.getBoundingClientRect(); return { x: r.left - pr.left - 10, y: r.top - pr.top - 10, w: r.width + 20, h: r.height + 20 };
+    }).filter((r) => r.w < W);
+    const bate = (x, y) => evitar.some((r) => x < r.x + r.w && x + bw > r.x && y < r.y + r.h && y + bh > r.y);
+    const cabe = (x, y) => x >= 4 && y >= 4 && x + bw <= W - 4 && y + bh <= H - 4;
+    const cx = Math.max(6, Math.min(W - bw - 6, p.x - bw / 2));
+    const cands = [];
+    const preferirCima = lado === 'cima' || (lado === 'auto' && p.y + folga + 4 + bh > H);
+    const baixo = { x: cx, y: p.y + folga, seta: 'seta-cima' }, cima = { x: cx, y: p.y - bh - folga, seta: 'seta-baixo' };
+    cands.push(...(preferirCima ? [cima, baixo] : [baixo, cima]));
+    for (const dy of [folga + 40, folga + 90, -(bh + folga + 40), -(bh + folga + 90)]) cands.push({ x: cx, y: p.y + dy, seta: '' });
+    cands.push({ x: 6, y: 6, seta: '' }, { x: W - bw - 6, y: 6, seta: '' }, { x: 6, y: H - bh - 6, seta: '' }, { x: W - bw - 6, y: H - bh - 6, seta: '' });
+    const ok = cands.find((c) => cabe(c.x, c.y) && !bate(c.x, c.y)) || cands.find((c) => cabe(c.x, c.y)) || baixo;
+    const left = ok.x, top = Math.max(4, ok.y);
     b.style.left = left + 'px'; b.style.top = top + 'px';
-    b.classList.add(emCima ? 'seta-baixo' : 'seta-cima');
+    if (ok.seta) b.classList.add(ok.seta);
     b.style.setProperty('--seta-x', Math.max(18, Math.min(bw - 18, p.x - left)) + 'px');
   }
   let maoAnim = null;
@@ -476,19 +526,101 @@ export function criarBancada(caixa, opcoes = {}) {
     return { x: r.left + r.width / 2 - p.left, y: r.top + r.height / 2 - p.top };
   }
 
-  /* ---------- câmera (celular: zoom no passo atual) ---------- */
-  function aplicarCamera() {
+  /* ---------- câmera: zoom automático no passo + zoom do aluno (rodinha, +, −, barra) ---------- */
+  let zoomAluno = 1;            // 1 = sem zoom extra; até 5x
+  let centroAluno = null;       // ponto que o aluno levou para o meio (rodinha/arrastar)
+  function caixaBase() {
     let [x, y, w, h] = L.vb;
     if (Object.keys(estado.modulos).length) { vagas(); h = estado._fundoMod - y + 4; }
-    if (estado.foco && layoutNome === 'empe') {
-      const f = estado.foco;
-      const pad = 14;
-      x = f.x - pad; y = f.y - pad; w = f.w + 2 * pad; h = f.h + 2 * pad;
-      const asp = palco.clientWidth / Math.max(1, palco.clientHeight);
-      if (w / h < asp) { const nw = h * asp; x -= (nw - w) / 2; w = nw; } else { const nh = w / asp; y -= (nh - h) / 2; h = nh; }
-    }
-    svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+    return { x, y, w, h };
   }
+  function ajustarAspecto(c) {
+    if (!palco.clientWidth || !palco.clientHeight) return { ...c };
+    const asp = palco.clientWidth / palco.clientHeight;
+    let { x, y, w, h } = c;
+    if (w / h < asp) { const nw = h * asp; x -= (nw - w) / 2; w = nw; } else { const nh = w / asp; y -= (nh - h) / 2; h = nh; }
+    return { x, y, w, h };
+  }
+  /** Caixa automática: tudo, ou a região do passo atual (com folga para o balão). */
+  function caixaAuto() {
+    const base = caixaBase();
+    if (!estado.foco) return base;
+    const f = estado.foco, pad = layoutNome === 'empe' ? 14 : 22;
+    let c = { x: f.x - pad, y: f.y - pad, w: f.w + 2 * pad, h: f.h + 2 * pad };
+    const minW = base.w * (layoutNome === 'empe' ? 0.35 : 0.5);
+    if (c.w < minW) { c.x -= (minW - c.w) / 2; c.w = minW; }
+    const minH = minW * 0.45;
+    if (c.h < minH) { c.y -= (minH - c.h) / 2; c.h = minH; }
+    return c;
+  }
+  let camera = null;
+  function aplicarCamera() {
+    const base = ajustarAspecto(caixaBase());
+    let c = ajustarAspecto(caixaAuto());
+    if (zoomAluno !== 1 || centroAluno) {
+      const cx = centroAluno ? centroAluno.x : c.x + c.w / 2, cy = centroAluno ? centroAluno.y : c.y + c.h / 2;
+      const w = base.w / zoomAluno, h = base.h / zoomAluno;
+      c = { x: cx - w / 2, y: cy - h / 2, w, h };
+    }
+    // não deixa a câmera fugir da bancada
+    c.x = Math.max(base.x - c.w * 0.25, Math.min(base.x + base.w - c.w * 0.75, c.x));
+    c.y = Math.max(base.y - c.h * 0.25, Math.min(base.y + base.h - c.h * 0.75, c.y));
+    camera = c;
+    svg.setAttribute('viewBox', `${c.x} ${c.y} ${c.w} ${c.h}`);
+    atualizarBarraZoom();
+  }
+  /** Zoom do aluno mantendo parado o ponto p (coordenadas da bancada). */
+  function zoomPara(novo, p) {
+    const base = ajustarAspecto(caixaBase());
+    novo = Math.max(1, Math.min(5, novo));
+    const c = camera || base;
+    p = p || { x: c.x + c.w / 2, y: c.y + c.h / 2 };
+    const w = base.w / novo, h = base.h / novo;
+    const fx = (p.x - c.x) / c.w, fy = (p.y - c.y) / c.h;
+    centroAluno = novo === 1 ? null : { x: p.x - fx * w + w / 2, y: p.y - fy * h + h / 2 };
+    zoomAluno = novo;
+    aplicarCamera();
+    estado.aoRedimensionar?.();
+  }
+  // controles: − barra + e "ver tudo"
+  const ctl = document.createElement('div');
+  ctl.className = 'zoom-ctl';
+  ctl.innerHTML = `<button class="zoom-menos" aria-label="Diminuir o zoom">−</button>
+    <input class="zoom-barra" type="range" min="100" max="500" step="10" value="100" aria-label="Zoom">
+    <button class="zoom-mais" aria-label="Aumentar o zoom">+</button>
+    <button class="zoom-tudo" aria-label="Ver a bancada inteira" title="Ver tudo">⤢</button>`;
+  caixa.appendChild(ctl);
+  const barra = ctl.querySelector('.zoom-barra');
+  const zoomAtual = () => (camera ? ajustarAspecto(caixaBase()).w / camera.w : 1);
+  ctl.querySelector('.zoom-mais').addEventListener('click', () => zoomPara(zoomAtual() * 1.3));
+  ctl.querySelector('.zoom-menos').addEventListener('click', () => zoomPara(zoomAtual() / 1.3));
+  ctl.querySelector('.zoom-tudo').addEventListener('click', () => { estado.foco = null; zoomAluno = 1; centroAluno = null; aplicarCamera(); estado.aoRedimensionar?.(); });
+  barra.addEventListener('input', () => zoomPara(barra.value / 100));
+  ctl.addEventListener('pointerdown', (e) => e.stopPropagation());
+  function atualizarBarraZoom() { if (document.activeElement !== barra) barra.value = Math.round(zoomAtual() * 100); }
+  svg.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    zoomPara(zoomAtual() * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), svgPonto(ev));
+  }, { passive: false });
+  // arrastar o fundo (sem peça na mão) move a câmera
+  let arraste = null, arrastou = false;
+  svg.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || estado.segurando || estado.fioInicio) return;
+    arraste = { x: ev.clientX, y: ev.clientY, cam: { ...camera } }; arrastou = false;
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (!arraste || !camera || !caixa.isConnected) return;
+    const dx = ev.clientX - arraste.x, dy = ev.clientY - arraste.y;
+    if (!arrastou && Math.hypot(dx, dy) < 8) return;
+    if (!arrastou && zoomAtual() <= 1.01) { arraste = null; return; }
+    arrastou = true;
+    const m = svg.getScreenCTM();
+    const c = arraste.cam;
+    centroAluno = { x: c.x + c.w / 2 - dx / m.a, y: c.y + c.h / 2 - dy / m.d };
+    zoomAluno = zoomAtual();
+    aplicarCamera(); estado.aoRedimensionar?.();
+  });
+  window.addEventListener('pointerup', () => { arraste = null; setTimeout(() => { arrastou = false; }, 0); });
   function escolherLayout() {
     const novo = caixa.clientWidth < 700 && caixa.clientHeight > caixa.clientWidth * 0.6 ? 'empe' : 'deitado';
     if (novo !== layoutNome || !g.fundo.firstChild) {
@@ -529,7 +661,7 @@ export function criarBancada(caixa, opcoes = {}) {
     virar() { estado.virado = !estado.virado; },
     mostrarSimulacao, limparEnergia,
     limparGuia, esmaecer, marcarFuros, balao, mao,
-    focar(area) { estado.foco = area; aplicarCamera(); },
+    focar(area) { estado.foco = area; zoomAluno = 1; centroAluno = null; aplicarCamera(); },
     areaDe(terminais, margem = 6) {
       const ps = terminais.map(pos);
       const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);

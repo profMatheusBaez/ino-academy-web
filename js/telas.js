@@ -147,7 +147,7 @@ async function telaMontagem(area, tela, ctx) {
       B.arrastarDaGaveta(ev, k);
     });
     b.addEventListener('click', () => {
-      if (k.tipo === 'fio') { B.balao(md('Toque num **pino** do Arduino e depois num **furo** da protoboard.'), B.pos('uno:D12')); }
+      if (k.tipo === 'fio') { B.balao(md('Toque num **pino** do Arduino e depois num **furo** da protoboard.'), B.pos('bb:H15')); }
     });
     gaveta.appendChild(b);
     if (k.tipo === 'led' && tela.modo === 'livre') {
@@ -194,8 +194,8 @@ async function telaMontagem(area, tela, ctx) {
     ancoraAtual = () => ancora;
     B.marcarFuros(alvos);
     if (guiado) B.esmaecer([...alvos.map((t) => ({ ...B.pos(t), r: 9 })), ...(p.tipo === 'fio' ? [] : [])]);
-    B.balao(md(p.fala), ancora, 'auto', FOLGA);
     B.focar(B.areaDe([...alvos, ...(p.tipo === 'fio' ? [] : [])]));
+    B.balao(md(p.fala), ancora, 'auto', FOLGA);
     atualizarGaveta(p.tipo === 'fio' ? 'fio' : p.peca);
     B.configurar({ permitir: p.tipo === 'fio' ? ['fio'] : [], aoTocarFuro: null,
       validar: (peca) => {

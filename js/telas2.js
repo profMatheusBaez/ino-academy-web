@@ -43,7 +43,7 @@ export async function telaMontagem2(area, tela, ctx) {
     const b = h(`<button class="item" data-tipo="${k.tipo}" data-chave="${chave(k)}">${figuraItem(k)}<span class="item-nome">${md(k.nome)}${k.qtd > 1 && k.qtd < 9 ? ` <em class="qtd">×${k.qtd}</em>` : ''}</span><small>${md(k.sub)}</small><span class="item-ok">✓ na placa</span></button>`);
     itens[chave(k)] = { b, k };
     b.addEventListener('pointerdown', (ev) => { if (b.disabled || k.tipo === 'fio') return; ev.preventDefault(); B.arrastarDaGaveta(ev, k); });
-    b.addEventListener('click', () => { if (k.tipo === 'fio') B.balao(md('Toque num **pino** e depois no outro ponto do fio.'), B.pos('uno:D12')); });
+    b.addEventListener('click', () => { if (k.tipo === 'fio') B.balao(md('Toque num **pino** e depois no outro ponto do fio.'), B.pos('bb:H15')); });
     gaveta.appendChild(b);
     if (k.tipo === 'led' && livre && !gaveta.querySelector('.virar')) {
       const v = h('<button class="virar">↔ Virar o LED</button>');
@@ -99,7 +99,7 @@ export async function telaMontagem2(area, tela, ctx) {
         if (confere(peca, p.alvo)) return { ok: true };
         if (peca.tipo === 'led' && confere({ ...peca, anodo: peca.catodo, catodo: peca.anodo }, p.alvo))
           return { ok: false, msg: 'O LED está ao contrário: a perna longa (+) vai na coluna do resistor.' };
-        if (peca.tipo === 'led' && peca.cor !== p.alvo.cor) return { ok: false, msg: `Agora é o LED ${CORES_LED[p.alvo.cor].nome}.` };
+        if (peca.tipo === 'led' && p.alvo.tipo === 'led' && peca.cor !== p.alvo.cor) return { ok: false, msg: `Agora é o LED ${CORES_LED[p.alvo.cor].nome}.` };
         return { ok: false, msg: p.tipo === 'fio' ? 'Quase! Ligue nos dois pontos que piscam.' : 'Quase! Coloque onde está piscando.' };
       },
       aoMudar: (peca) => { if (peca) { salvar(); i++; avancar(); } },
@@ -366,7 +366,8 @@ export async function telaSimular2(area, tela, ctx) {
 }
 
 /* ------------------------------------------------------------ conceito2: slide do professor com módulo ou imagem do MIDE */
-export function telaConceito2(area, tela, ctx) {
+export async function telaConceito2(area, tela, ctx) {
+  await carregarArte();
   const fig = tela.modulo ? svgModulo(tela.modulo, { valor: 700, angulo: 120, seg: [{ b: 1, c: 1 }], linhas: ['Ola, mundo!', ''], luz: true, medindo: true })
     : `<img src="${MIDE + tela.imagem}" alt="" class="slide-img">`;
   const corpo = tela.textos
