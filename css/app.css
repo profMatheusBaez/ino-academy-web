@@ -213,7 +213,7 @@ b { font-weight: 900; }
 .energia { fill: none; stroke: #ff8a00; stroke-width: 1.6; stroke-dasharray: 3 3; animation: correFio .6s linear infinite; stroke-linecap: round; }
 .energia-fina { stroke-width: 1.2; }
 @keyframes correFio { to { stroke-dashoffset: -12; } }
-.brilho { opacity: .45; animation: respira 1.4s ease-in-out infinite; pointer-events: none; }
+.brilho { opacity: .45; pointer-events: none; transition: opacity .15s; }
 .brilho-miolo { opacity: .55; pointer-events: none; }
 .queimado { fill: #3a3a3a; opacity: .75; }
 .fumaca { fill: #9aa3ab; opacity: 0; transform-box: fill-box; transform-origin: center; animation: fumaca 2s ease-out infinite; }
@@ -308,3 +308,49 @@ b { font-weight: 900; }
   .balao { font-size: 1rem; padding: .7rem .9rem; }
   .no { width: 4.4rem; height: 4.4rem; }
 }
+
+/* ---------- módulos e missões gerais ---------- */
+@media (min-width: 761px) {
+  .gaveta-itens.muitos { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .gaveta-itens.muitos .item { padding: .5rem .4rem; }
+  .gaveta-itens.muitos .item small { font-size: .8rem; text-align: center; }
+  .gaveta-itens.muitos .virar { grid-column: 1 / -1; }
+}
+.fig-mod svg { width: 4.6rem; height: 3.4rem; }
+.qtd { font-style: normal; color: var(--teal); font-weight: 900; }
+.alvo-fraco { opacity: .5; }
+.vaga { fill: rgba(255,179,0,.18); stroke: var(--amarelo); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.mod-pino { font: 700 4px sans-serif; text-anchor: middle; fill: #17324d; }
+.codigo-cartao .editor { max-height: 52vh; overflow: auto; font-size: 1.3rem; line-height: 2; }
+.codigo-cartao .editor.longo { font-size: 1.05rem; line-height: 1.85; }
+.explica.vazia p { color: var(--suave); font-weight: 600; }
+.opcao code, .pergunta code, .fb-texto code, .explica code { font-family: "Cascadia Code", Consolas, monospace; background: #eef6f8; border-radius: 6px; padding: 0 .3em; }
+.slide-img { max-width: 100%; max-height: 46vh; object-fit: contain; }
+.painel-sim { gap: .7rem; }
+.controles { display: flex; flex-direction: column; gap: .8rem; }
+.controle { display: grid; gap: .3rem; font-weight: 800; }
+.controle input { width: 100%; accent-color: var(--teal); height: 2rem; }
+.controle span { color: var(--teal); font-size: 1.3rem; }
+.controle-botao { font: 800 1.2rem inherit; padding: 1rem; border-radius: 16px; border: 3px solid #3b82f6; border-bottom-width: 7px; background: #dbeafe; touch-action: none; user-select: none; }
+.controle-botao:active { transform: translateY(3px); border-bottom-width: 4px; }
+.controle-info { font-weight: 700; color: var(--suave); margin: 0; }
+.serial { margin: 0; background: #0f2233; color: #9ff7c0; border-radius: 12px; padding: .6rem .8rem; font: 700 .95rem/1.4 "Cascadia Code", Consolas, monospace; min-height: 6em; white-space: pre-wrap; }
+.relogio { color: var(--suave); }
+@media (max-width: 760px) {
+  .codigo-cartao .editor { max-height: 34vh; font-size: .95rem; line-height: 1.8; }
+  .codigo-cartao .editor.longo { font-size: .85rem; }
+  .painel-sim { flex-direction: column; overflow: visible; }
+  .painel-sim h3 { display: block; margin: 0; font-size: .9rem; }
+  .controle-botao { padding: .6rem; font-size: 1rem; }
+  .serial { min-height: 3.5em; max-height: 6em; font-size: .8rem; }
+  .fig-mod svg { width: 3.4rem; height: 2.4rem; }
+}
+.ver-codigo summary { font-weight: 800; cursor: pointer; color: var(--teal-escuro); }
+.ver-codigo pre { max-height: 40vh; overflow: auto; font-size: .8rem; margin-top: .4rem; }
+@media (max-width: 760px) { .ver-codigo { display: none; } }
+.lcd-txt { font: 700 10px "Cascadia Code", Consolas, "Courier New", monospace; fill: #10230a; white-space: pre; }
+.mod-valor { font: 800 6px sans-serif; text-anchor: middle; fill: #17324d; }
+.ondas { animation: ondas 0.6s ease-in-out infinite alternate; }
+@keyframes ondas { from { opacity: .35; } to { opacity: 1; } }
+.vaga-alvo { fill: rgba(255,179,0,.12); }
+.painel-sim [hidden] { display: none !important; }

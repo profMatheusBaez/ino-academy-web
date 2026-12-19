@@ -9,6 +9,7 @@
 import { PASSO, PROTO, UNO, PINOS_UNO, furoXY, existeFuro, lerFuro, pernasDaPeca,
   terminaisDaPeca, furosLigados, nomeTerminal } from './circuito.js';
 import { som } from './som.js';
+import { MODULOS, corpoModulo, pinosDoCabo } from './modulos.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, pai) => {
@@ -64,12 +65,29 @@ export function criarBancada(caixa, opcoes = {}) {
   const estado = {
     pecas: [], segurando: null, fioInicio: null, virado: false,
     permitir: new Set(), validar: null, aoMudar: null, removivel: false, alvosVisiveis: [],
-    cursor: null, foco: null,
+    cursor: null, foco: null, modulos: {}, estadoMod: {},
   };
   let seq = 0;
 
   /* ---------- coordenadas ---------- */
+  /** Vaga de cada módulo do kit na bancada (abaixo do Uno/protoboard). */
+  function vagas() {
+    const v = {}; let x = 0, y = layoutNome === 'deitado' ? 214 : 350, col = 0;
+    for (const [k, tipo] of Object.entries(estado.modulos)) {
+      const m = MODULOS[tipo];
+      if (layoutNome === 'deitado') { v[k] = { x, y }; x += m.w + 14; }
+      else { if (col + m.w > 250) { col = 0; y += 90; } v[k] = { x: col, y }; col += m.w + 10; }
+    }
+    estado._fundoMod = layoutNome === 'deitado' ? 214 + 80 : y + 90;
+    return v;
+  }
   function pos(t) {
+    if (t.startsWith('mod:')) {
+      const [, k, pino] = t.split(':');
+      const v = vagas()[k]; const m = MODULOS[estado.modulos[k]];
+      const pp = m.pinos.find((q) => q.id === pino);
+      return { x: v.x + pp.x, y: v.y + 2.6 };
+    }
     const f = lerFuro(t);
     if (f) { const p = furoXY(f.linha, f.coluna); return { x: p.x + L.proto.x, y: p.y + L.proto.y }; }
     const p = PINOS_UNO[t.split(':')[1]];
@@ -82,9 +100,15 @@ export function criarBancada(caixa, opcoes = {}) {
     return lista;
   }
   const TERMINAIS = todosTerminais();
+  function terminaisMod() {
+    const l = [];
+    for (const [k, tipo] of Object.entries(estado.modulos))
+      if (estado.pecas.some((p) => p.tipo === 'modulo' && p.k === k)) for (const q of MODULOS[tipo].pinos) l.push(`mod:${k}:${q.id}`);
+    return l;
+  }
   function maisPerto(x, y, raio = PASSO * 0.75) {
     let melhor = null, d0 = raio * raio;
-    for (const t of TERMINAIS) {
+    for (const t of [...TERMINAIS, ...terminaisMod()]) {
       const p = pos(t); const d = (p.x - x) ** 2 + (p.y - y) ** 2;
       if (d < d0) { d0 = d; melhor = t; }
     }
@@ -121,6 +145,7 @@ export function criarBancada(caixa, opcoes = {}) {
     g.pecas.innerHTML = ''; g.fios.innerHTML = '';
     for (const p of estado.pecas) {
       if (p.tipo === 'fio') desenharFio(p, g.fios);
+      else if (p.tipo === 'cabo') desenharCabo(p, g.fios);
       else desenharPeca(p, g.pecas);
     }
   }
@@ -131,6 +156,28 @@ export function criarBancada(caixa, opcoes = {}) {
     return '#16a34a';
   }
   function caminhoFio(a, b) {
+    if (Math.abs(a.y - b.y) > 60) {        // fio até um módulo lá embaixo: desce em curva
+      const [c, d] = a.y < b.y ? [a, b] : [b, a];
+      if (c.y < L.uno.y + 20 && d.y > L.uno.y + 140) {
+        // pino de cima do Arduino até um módulo embaixo: contorna a placa por um corredor lateral
+        const faixa = (c.x * 0.37) % 9;
+        const cx = layoutNome === 'deitado' ? L.uno.x + 216 + faixa : L.uno.x - 4 - faixa;
+        const ty = c.y - 6 - faixa * 0.6, by = d.y - 10 - faixa * 0.5;
+        const r = 3;
+        const pts = [[c.x, c.y], [c.x, ty], [cx, ty], [cx, by], [d.x, by], [d.x, d.y]];
+        const seq = c === a ? pts : pts.reverse();
+        let dd = `M${seq[0][0]},${seq[0][1]}`;
+        for (let i = 1; i < seq.length - 1; i++) {
+          const [px, py] = seq[i - 1], [x, y] = seq[i], [nx, ny] = seq[i + 1];
+          const k1 = Math.min(r, Math.hypot(x - px, y - py) / 2), k2 = Math.min(r, Math.hypot(nx - x, ny - y) / 2);
+          const ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y);
+          dd += ` L${x - ux * k1},${y - uy * k1} Q${x},${y} ${x + vx * k2},${y + vy * k2}`;
+        }
+        return dd + ` L${seq[seq.length - 1][0]},${seq[seq.length - 1][1]}`;
+      }
+      const sobe = c.y < 120 ? c.y - 14 : c.y + 14;
+      return `M${a.x},${a.y} C${a.x},${a === c ? sobe : d.y - 16} ${b.x},${b === d ? d.y - 16 : sobe} ${b.x},${b.y}`;
+    }
     const topo = Math.min(a.y, b.y) - (layoutNome === 'deitado' ? 18 : 10);
     return `M${a.x},${a.y} C${a.x},${topo} ${b.x},${topo} ${b.x},${b.y}`;
   }
@@ -142,8 +189,26 @@ export function criarBancada(caixa, opcoes = {}) {
     for (const q of [a, b]) el('circle', { cx: q.x, cy: q.y, r: 1.7, class: 'fio-ponta', fill: corFio(p) }, grupo);
     return grupo;
   }
+  function desenharCabo(p, pai) {
+    const grupo = el('g', { class: 'peca fio cabo', 'data-id': p.id }, pai);
+    const a = pos(p.de);
+    const cores = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#1f2933'];
+    (pinosDoCabo(p.inicio, p.n) || []).forEach((u, i) => {
+      const b = pos(u); const a2 = { x: a.x - 6 + i * 12 / (p.n - 1), y: a.y };
+      el('path', { d: caminhoFio(a2, b), class: 'fio-cor', stroke: cores[i % 8], 'stroke-width': 1.2 }, grupo);
+    });
+    return grupo;
+  }
   function desenharPeca(p, pai, previa = false) {
     const grupo = el('g', { class: 'peca ' + p.tipo + (previa ? ' previa' : ''), 'data-id': p.id || '' }, pai);
+    if (p.tipo === 'modulo') {
+      const v = vagas()[p.k];
+      grupo.setAttribute('transform', `translate(${v.x} ${v.y})`);
+      grupo.innerHTML = corpoModulo(p.comp, estado.estadoMod[p.k] || {});
+      grupo.setAttribute('data-k', p.k);
+      p._centro = { x: v.x + MODULOS[p.comp].w / 2, y: v.y + 20 };
+      return grupo;
+    }
     if (p.tipo === 'resistor') {
       const a = pos(p.pernas[0]), b = pos(p.pernas[1]);
       const k = (b.x - a.x) / 40.92;
@@ -172,6 +237,7 @@ export function criarBancada(caixa, opcoes = {}) {
   }
   function pecaSegurada(t) {
     const s = estado.segurando;
+    if (s && s.tipo === 'modulo') return { tipo: 'modulo', comp: s.comp, k: s.k };
     if (!s || !t || !t.startsWith('bb:')) return null;
     const pernas = pernasDaPeca(s.tipo, t, s.tipo === 'led' && estado.virado);
     if (!pernas) return null;
@@ -183,6 +249,7 @@ export function criarBancada(caixa, opcoes = {}) {
     g.previa.innerHTML = '';
     if (estado.segurando) {
       const p = pecaSegurada(t);
+      if (p && p.tipo === 'modulo') { const v = vagas()[p.k], m = MODULOS[p.comp]; el('rect', { x: v.x, y: v.y + 4, width: m.w, height: m.h - 4, rx: 5, class: 'vaga' }, g.previa); return; }
       if (p) desenharPeca(p, g.previa, true);
     } else if (estado.fioInicio && t) {
       const a = pos(estado.fioInicio), b = pos(t);
@@ -207,6 +274,7 @@ export function criarBancada(caixa, opcoes = {}) {
     if (!t) return;
     if (estado.segurando) {
       const p = pecaSegurada(t);
+      if (p && p.tipo === 'modulo') { if (tentarColocar(p)) soltar(); return; }
       if (!p) { som('erro'); estado.aoErro?.('Aí não cabe: escolha furos livres da protoboard.'); return; }
       if (tentarColocar(p)) soltar();
       return;
@@ -215,7 +283,14 @@ export function criarBancada(caixa, opcoes = {}) {
     if (!estado.permitir.has('fio')) return;
     if (!estado.fioInicio) { estado.fioInicio = t; som('clique'); atualizarPrevia(t); estado.aoMudar?.(null); return; }
     if (t === estado.fioInicio) { estado.fioInicio = null; atualizarPrevia(null); return; }
-    const fio = { tipo: 'fio', de: estado.fioInicio, para: t };
+    const ehCabo = (x) => x.startsWith('mod:') && /:C\d$/.test(x);
+    let fio = { tipo: 'fio', de: estado.fioInicio, para: t };
+    if (ehCabo(fio.de) || ehCabo(fio.para)) {
+      const [de, ini] = ehCabo(fio.de) ? [fio.de, fio.para] : [fio.para, fio.de];
+      const n = MODULOS[estado.modulos[de.split(':')[1]]].pinos.find((q) => 'mod:' + de.split(':')[1] + ':' + q.id === de).cabo;
+      if (!ini.startsWith('uno:') || !pinosDoCabo(ini, n)) { estado.fioInicio = null; g.previa.innerHTML = ''; som('erro'); estado.aoErro?.('O cabo vai nos pinos digitais do Arduino (a partir do pino 2).'); return; }
+      fio = { tipo: 'cabo', de, inicio: ini, n };
+    }
     estado.fioInicio = null;
     g.previa.innerHTML = '';
     tentarColocar(fio);
@@ -242,16 +317,26 @@ export function criarBancada(caixa, opcoes = {}) {
     atualizarPrevia(maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.75));
   });
   svg.addEventListener('pointerleave', () => atualizarPrevia(null));
+  // segurar um módulo durante a simulação (ex.: pressionar o botão)
+  let modApertado = null;
+  svg.addEventListener('pointerdown', (ev) => {
+    const gq = ev.target.closest && ev.target.closest('.peca.modulo');
+    if (gq && estado.aoPressionarModulo) { modApertado = gq.getAttribute('data-k'); estado.aoPressionarModulo(modApertado, true); }
+  });
+  window.addEventListener('pointerup', () => { if (modApertado !== null) { estado.aoPressionarModulo?.(modApertado, false); modApertado = null; } });
   svg.addEventListener('pointerup', (ev) => {
     const q = svgPonto(ev);
     const alvo = ev.target.closest && ev.target.closest('.peca:not(.previa)');
-    if (alvo && estado.removivel && !estado.segurando && !estado.fioInicio) {
+    const tPerto = maisPerto(q.x, q.y, PASSO * 0.9);
+    // tocar num pino do Arduino ou de um módulo começa um fio, mesmo que outro fio passe por cima
+    if (alvo && estado.removivel && !estado.segurando && !estado.fioInicio && !(tPerto && /^(mod|uno):/.test(tPerto))) {
       const id = alvo.getAttribute('data-id');
       estado.pecas = estado.pecas.filter((p) => p.id !== id);
       som('clique'); desenharPecas(); estado.aoMudar?.(null); limparEnergia();
       return;
     }
     if (ev.button === 2) return;
+    if (estado.segurando?.tipo === 'modulo') { tocarTerminal('vaga'); return; }   // módulo vai sempre para a sua vaga
     const t = maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.9);
     if (!t && (estado.segurando || estado.fioInicio)) { cancelar(); return; }
     tocarTerminal(t);
@@ -267,7 +352,7 @@ export function criarBancada(caixa, opcoes = {}) {
       if (estado.segurando !== item) return;   // o palco já tratou a soltura
       const r = svg.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-        const q = svgPonto(e); tocarTerminal(maisPerto(q.x, q.y, PASSO * 2));
+        const q = svgPonto(e); tocarTerminal(item.tipo === 'modulo' ? 'vaga' : maisPerto(q.x, q.y, PASSO * 2));
       }
     };
     window.addEventListener('pointermove', mover);
@@ -300,11 +385,11 @@ export function criarBancada(caixa, opcoes = {}) {
 
   /* ---------- energia, luz, fumaça ---------- */
   function limparEnergia() { g.energia.innerHTML = ''; g.luz.innerHTML = ''; caixa.classList.remove('com-energia'); }
-  function mostrarSimulacao(sim) {
+  function mostrarSimulacao(sim, brilhos = {}) {
     limparEnergia();
     for (const p of estado.pecas) {
       if (!sim.ativos.has(p.id)) continue;
-      if (p.tipo === 'fio') el('path', { d: caminhoFio(pos(p.de), pos(p.para)), class: 'energia' }, g.energia);
+      if (p.tipo === 'fio' && !p.de.startsWith('mod:') && !p.para.startsWith('mod:')) el('path', { d: caminhoFio(pos(p.de), pos(p.para)), class: 'energia' }, g.energia);
       if (p.tipo === 'resistor') {
         const a = pos(p.pernas[0]), b = pos(p.pernas[1]);
         el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'energia energia-fina' }, g.energia);
@@ -315,8 +400,9 @@ export function criarBancada(caixa, opcoes = {}) {
       const c = p._centro;
       if (r.estado === 'aceso') {
         const cor = CORES_LED[p.cor]?.luz || '#fff';
-        el('circle', { cx: c.x, cy: c.y, r: 16, fill: cor, class: 'brilho' }, g.luz);
-        el('circle', { cx: c.x, cy: c.y, r: 6.5, fill: '#fff', class: 'brilho-miolo' }, g.luz);
+        const k = brilhos[p.id] ?? 1;
+        el('circle', { cx: c.x, cy: c.y, r: 8 + 8 * k, fill: cor, class: 'brilho', style: `opacity:${0.15 + 0.4 * k}` }, g.luz);
+        el('circle', { cx: c.x, cy: c.y, r: 6.5, fill: '#fff', class: 'brilho-miolo', style: `opacity:${0.2 + 0.4 * k}` }, g.luz);
       } else if (r.estado === 'queimado') {
         el('ellipse', { cx: c.x, cy: c.y + 2, rx: 7.5, ry: 11, class: 'queimado' }, g.luz);
         for (let i = 0; i < 3; i++) el('circle', { cx: c.x + (i - 1) * 3, cy: c.y - 10, r: 3 + i, class: 'fumaca f' + i }, g.luz);
@@ -393,6 +479,7 @@ export function criarBancada(caixa, opcoes = {}) {
   /* ---------- câmera (celular: zoom no passo atual) ---------- */
   function aplicarCamera() {
     let [x, y, w, h] = L.vb;
+    if (Object.keys(estado.modulos).length) { vagas(); h = estado._fundoMod - y + 4; }
     if (estado.foco && layoutNome === 'empe') {
       const f = estado.foco;
       const pad = 14;
@@ -432,7 +519,12 @@ export function criarBancada(caixa, opcoes = {}) {
     pos, telaPonto, pontoDeElemento, nomeTerminal,
     get pecas() { return estado.pecas; },
     definirPecas(lista) { estado.pecas = lista.map((p) => ({ ...p, id: p.id || p.tipo[0] + ++seq })); desenharPecas(); },
-    configurar(c) { Object.assign(estado, c); if (c.permitir) estado.permitir = new Set(c.permitir); },
+    configurar(c) { Object.assign(estado, c); if (c.permitir) estado.permitir = new Set(c.permitir); if (c.modulos) { desenharPecas(); aplicarCamera(); } },
+    /** Atualiza o desenho dos módulos com o estado da simulação. */
+    atualizarModulos(est) { estado.estadoMod = est; for (const p of estado.pecas.filter((x) => x.tipo === 'modulo')) { const gq = g.pecas.querySelector(`[data-k="${p.k}"]`); if (gq) gq.innerHTML = corpoModulo(p.comp, est[p.k] || {}); } },
+    luzLed(id, brilho) { /* brilho 0..1 */ const p = estado.pecas.find((x) => x.id === id); return p; },
+    vagaDe: (k) => vagas()[k],
+    marcarVaga(k) { const v = vagas()[k], m = MODULOS[estado.modulos[k]]; el('rect', { x: v.x, y: v.y + 4, width: m.w, height: m.h - 4, rx: 5, class: 'alvo vaga-alvo' }, g.alvos); },
     segurar, arrastarDaGaveta, soltar, cancelar,
     virar() { estado.virado = !estado.virado; },
     mostrarSimulacao, limparEnergia,

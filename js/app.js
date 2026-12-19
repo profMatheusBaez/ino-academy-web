@@ -2,11 +2,12 @@
  * app.js — trilha (home), mapa do módulo e jogador de fases
  * Rotas: #/  ·  #/modulo/led  ·  #/fase/led_1/0..4
  * ============================================================ */
-import { UNIDADE, MODULOS } from './conteudo/led_1.js';
-import { TELAS, md } from './telas.js';
+import { UNIDADES, ORDEM, MODULOS, unidadesDoModulo } from './conteudo/unidades.js';
+import { TELAS as TELAS1, md } from './telas.js';
+import { TELAS2 } from './telas2.js';
 import { som, somLigado, alternarSom } from './som.js';
 
-const UNIDADES = { led_1: UNIDADE };
+const TELAS = { ...TELAS1, ...TELAS2 };
 const app = document.getElementById('app');
 const XP_FASE = 20;
 
@@ -14,7 +15,11 @@ const XP_FASE = 20;
 const prog = JSON.parse(localStorage.getItem('ino-progresso') || '{"feitas":{},"xp":0}');
 const salvarProg = () => localStorage.setItem('ino-progresso', JSON.stringify(prog));
 const feita = (u, f) => !!prog.feitas[u + '/' + f];
-const liberada = (u, idx) => idx === 0 || feita(u, UNIDADES[u].fases[idx - 1].id);
+const unidadeFeita = (u) => UNIDADES[u].fases.every((f) => feita(u, f.id));
+/* módulos todos abertos; dentro do módulo, cada unidade abre quando a anterior termina */
+const unidadeAberta = (u) => { const l = unidadesDoModulo(UNIDADES[u].modulo); const i = l.indexOf(u); return i <= 0 || unidadeFeita(l[i - 1]); };
+const liberada = (u, idx) => unidadeAberta(u) && (idx === 0 || feita(u, UNIDADES[u].fases[idx - 1].id));
+const fasesFeitas = (setor) => unidadesDoModulo(setor).reduce((n, u) => n + UNIDADES[u].fases.filter((f) => feita(u, f.id)).length, 0);
 
 function topo(conteudo = '') {
   return `<header class="topo"><a class="logo" href="#/"><img src="assets/icone.svg" alt=""> Ino <em>Academy</em></a>${conteudo}
@@ -27,42 +32,47 @@ function ligarSom() {
 
 /* ---------- HOME: um card por módulo ---------- */
 function home() {
-  const feitasLed = UNIDADE.fases.filter((f) => feita('led_1', f.id)).length;
   app.innerHTML = topo() + `<main class="home">
     <h1>Sua trilha de Arduino</h1>
     <p class="sub">Monte o circuito, escreva o código e veja funcionar.</p>
     <div class="esqueleto">${chips(['entrada', 'arduino', 'saida'])}</div>
     <div class="modulos">${MODULOS.map((m, i) => `
-      <a class="modulo ${m.pronto ? '' : 'em-breve'}" ${m.pronto ? `href="#/modulo/${m.id}"` : 'aria-disabled="true"'} style="--cor:${m.cor}">
+      <a class="modulo" href="#/modulo/${m.id}" style="--cor:${m.cor}">
         <span class="modulo-icone">${ICONES[m.id]}</span>
         <span class="modulo-num">Módulo ${i + 1}</span><b>${m.nome}</b><small>${m.sub}</small>
-        ${m.pronto ? `<span class="anel" style="--p:${(feitasLed / 25) * 100}%"></span>` : '<span class="breve">Em breve</span>'}
+        <span class="anel" style="--p:${(fasesFeitas(m.id) / 25) * 100}%"></span>
       </a>`).join('')}</div>
-    <p class="credito">Desenhos das peças feitos com <a href="https://fritzing.org" target="_blank" rel="noopener">Fritzing</a> (CC-BY-SA 3.0).</p></main>`;
+    <p class="credito">Desenhos das peças feitos com <a href="https://fritzing.org" target="_blank" rel="noopener">Fritzing</a> (CC-BY-SA 3.0). Missões do Ino Academy / MIDE EDU.</p></main>`;
   ligarSom();
 }
 
 /* ---------- MAPA DO MÓDULO: trilha de fases estilo Duolingo ---------- */
 function modulo(id) {
   const m = MODULOS.find((x) => x.id === id);
-  if (!m?.pronto) return home();
-  const u = UNIDADE;
-  const atual = u.fases.findIndex((f, i) => liberada('led_1', i) && !feita('led_1', f.id));
+  if (!m) return home();
   const zig = [0, 60, 90, 60, 0];
+  const lista = unidadesDoModulo(id);
+  let marcado = false;
   app.innerHTML = topo() + `<main class="mapa" style="--cor:${m.cor}">
     <a class="voltar" href="#/">← Módulos</a>
-    ${m.unidades.map((nome, ui) => ui === 0 ? `
-      <section class="unidade"><div class="unidade-faixa"><small>Unidade 1</small><b>${nome}</b></div>
+    ${lista.map((uid, ui) => {
+      const u = UNIDADES[uid];
+      if (!unidadeAberta(uid)) return `<section class="unidade bloqueada"><div class="unidade-faixa"><small>Unidade ${ui + 1}</small><b>${u.nome}</b><span class="breve">🔒 termine a anterior</span></div></section>`;
+      const atual = marcado ? -1 : u.fases.findIndex((f, i) => liberada(uid, i) && !feita(uid, f.id));
+      if (atual >= 0) marcado = true;
+      return `<section class="unidade" id="u-${uid}"><div class="unidade-faixa"><small>Unidade ${ui + 1} · Missão ${u.numero}</small><b>${u.nome}</b></div>
         <div class="caminho">${u.fases.map((f, i) => {
-          const ok = feita('led_1', f.id), lib = liberada('led_1', i);
+          const ok = feita(uid, f.id), lib = liberada(uid, i);
           return `<div class="no-linha" style="--dx:${zig[i]}px">
-            <a class="no ${ok ? 'feito' : ''} ${lib ? '' : 'trancado'} ${i === atual ? 'atual' : ''}" ${lib ? `href="#/fase/led_1/${i}"` : 'aria-disabled="true"'}>
+            <a class="no ${ok ? 'feito' : ''} ${lib ? '' : 'trancado'} ${i === atual ? 'atual' : ''}" ${lib ? `href="#/fase/${uid}/${i}"` : 'aria-disabled="true"'}>
               ${ok ? '★' : lib ? ['👀', '✋', '🔁', '💪', '🏆'][i] : '🔒'}</a>
             <span class="no-nome">${f.nome}${i === atual ? ' <em>começar</em>' : ''}</span></div>`;
-        }).join('')}</div></section>` : `
-      <section class="unidade bloqueada"><div class="unidade-faixa"><small>Unidade ${ui + 1}</small><b>${nome}</b><span class="breve">Em breve</span></div></section>`).join('')}
+        }).join('')}</div></section>`;
+    }).join('')}
   </main>`;
   ligarSom();
+  const atualEl = app.querySelector('.no.atual');
+  if (atualEl) requestAnimationFrame(() => atualEl.scrollIntoView({ block: 'center' }));
 }
 
 /* ---------- JOGADOR DE FASE ---------- */
@@ -76,6 +86,7 @@ function chips(ativas) {
     `<span class="zona-chip ${ativas.includes(k) ? '' : 'fraca'}" style="--c:${z.cor}"><b>${z.nome}:</b> ${z.verbo}</span>`).join('');
 }
 function zonasDaTela(t) {
+  if (t.zonas) return t.tipo === 'codigo2' ? ['arduino'] : t.zonas;
   if (['montagem', 'simular'].includes(t.tipo)) return ['arduino', 'saida'];
   if (t.tipo === 'codigo') return ['arduino'];
   return [t.zona || 'saida'];
@@ -85,7 +96,7 @@ let ctxAtual = null;
 function fase(uid, idx) {
   const u = UNIDADES[uid];
   const f = u?.fases[idx];
-  if (!f || !liberada(uid, idx)) return modulo('led');
+  if (!f || !liberada(uid, idx)) return u ? modulo(u.modulo) : home();
   let t = 0;
   const dados = {};
   app.innerHTML = `<div class="jogo">
@@ -144,11 +155,12 @@ function fase(uid, idx) {
     const primeira = !feita(uid, f.id);
     if (primeira) { prog.feitas[uid + '/' + f.id] = true; prog.xp += XP_FASE; salvarProg(); }
     som('fim');
+    const proxima = UNIDADES[ORDEM[ORDEM.indexOf(uid) + 1]];
     app.querySelector('.esqueleto').innerHTML = chips(['arduino', 'saida']);
     area.className = 'area tela-fim';
     area.innerHTML = `<div class="cartao fim"><div class="medalha">${['👀', '✋', '🔁', '💪', '🏆'][idx]}</div>
       <h2>Fase “${f.nome}” concluída!</h2><p>${primeira ? `+${XP_FASE} XP` : 'Revisão feita.'}</p>
-      ${idx === u.fases.length - 1 ? '<p class="fim-extra">Você terminou a Missão 1! Em breve: <b>Piscando um LED</b>.</p>' : ''}</div>`;
+      ${idx === u.fases.length - 1 ? `<p class="fim-extra">Você terminou a Missão ${u.numero}!${proxima ? ` Próxima: <b>${proxima.nome}</b>.` : ' Você completou a trilha inteira! 🎉'}</p>` : ''}</div>`;
     app.querySelector('.xp').textContent = '⚡ ' + prog.xp;
     ctx.botao('CONTINUAR', true, () => { location.hash = '#/modulo/' + u.modulo; });
   }

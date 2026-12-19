@@ -35,3 +35,9 @@ npm run jogar -- http://localhost:8000/ prints   # jogador automático (PC 1920x
 O jogador automático precisa de `playwright-core` e de um Chrome (`CHROME=/caminho/do/chrome`).
 
 Créditos e licenças: `CREDITS.md`.
+
+## Todos os módulos (40 missões)
+- As missões vêm do Ino Academy / MIDE EDU (`tools/gerar_missoes.cjs` gera `js/conteudo/missoes.js`).
+- Cada missão vira uma unidade de 5 fases em `js/conteudo/unidades.js` (a Missão 1 continua feita à mão em `led_1.js`).
+- Telas genéricas em `js/telas2.js`: montagem com módulos, código com peças de encaixe e simulador (`js/vm.js` roda o código do Uno).
+- `npm run jogar-todos` joga as 39 missões geradas no PC (1920x1080) e no celular (390x844).

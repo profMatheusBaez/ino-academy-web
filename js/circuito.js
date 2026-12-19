@@ -13,6 +13,8 @@
  *   'uno:D12' pino do Arduino (D0..D13, A0..A5, 5V, 3V3, GND1..GND3, VIN)
  * ============================================================ */
 
+import { pinoUno, pinosDoCabo } from './modulos.js';
+
 export const PASSO = 7.2;
 export const PROTO = { w: 245.037, h: 151.2 };
 export const UNO = { w: 212.372, h: 151.2 };
@@ -47,6 +49,7 @@ export const PINOS_UNO = {
 /** Nome amigável de um terminal, para os balões. */
 export function nomeTerminal(t) {
   const [lado, id] = t.split(':');
+  if (lado === 'mod') return 'pino ' + t.split(':')[2];
   if (lado === 'uno') {
     if (id.startsWith('GND')) return 'GND (terra)';
     if (id.startsWith('D')) return 'pino ' + id.slice(1);
@@ -68,6 +71,7 @@ export function noBase(t) {
     if ('FGHIJ'.includes(f.linha)) return 'col' + f.coluna + 'baixo';
     return 'trilho' + f.linha;
   }
+  if (t.startsWith('mod:')) return t;
   const id = t.split(':')[1];
   if (id.startsWith('GND')) return 'GND';
   return 'uno' + id;
@@ -103,17 +107,22 @@ export function pernasDaPeca(tipo, t, virado = false) {
 }
 
 export function terminaisDaPeca(p) {
+  if (p.tipo === 'modulo') return [];
+  if (p.tipo === 'cabo') return [p.de, p.inicio];
   if (p.tipo === 'resistor') return p.pernas;
   if (p.tipo === 'led') return [p.catodo, p.anodo];
   return [p.de, p.para];
 }
 
 /** União dos nós pelos fios. */
-function mapaDeNos(pecas) {
+export function mapaDeNos(pecas) {
   const pai = {};
   const achar = (n) => { while (pai[n] && pai[n] !== n) n = pai[n]; return n; };
   const unir = (a, b) => { const x = achar(a), y = achar(b); if (x !== y) pai[x] = y; };
-  for (const p of pecas) if (p.tipo === 'fio') unir(noBase(p.de), noBase(p.para));
+  for (const p of pecas) {
+    if (p.tipo === 'fio') unir(noBase(p.de), noBase(p.para));
+    if (p.tipo === 'cabo') (pinosDoCabo(p.inicio, p.n) || []).forEach((u, i) => unir(p.de + '#' + i, noBase(u)));
+  }
   return (t) => achar(noBase(t));
 }
 
@@ -129,9 +138,9 @@ export function simular(pecas, pinos = {}) {
   const no = mapaDeNos(pecas);
   const GND = no('uno:GND1');
   const fontes = new Set();
-  for (const [p, v] of Object.entries(pinos)) if (v === 'HIGH') fontes.add(no('uno:D' + p));
+  for (const [p, v] of Object.entries(pinos)) if (v === 'HIGH') fontes.add(no('uno:' + pinoUno(+p)));
   fontes.add(no('uno:5V'));
-  const todosPinos = new Set(Object.keys(PINOS_UNO).filter((k) => /^D\d+$/.test(k)).map((k) => no('uno:' + k)));
+  const todosPinos = new Set(Object.keys(PINOS_UNO).filter((k) => /^[DA]\d+$/.test(k)).map((k) => no('uno:' + k)));
   todosPinos.add(no('uno:5V'));
 
   const resistores = pecas.filter((p) => p.tipo === 'resistor');

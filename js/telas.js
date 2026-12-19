@@ -10,12 +10,14 @@ import { criarBancada, carregarArte, CORES_LED, MAO_SVG } from './bancada.js';
 import { simular, mesmaPeca, terminaisDaPeca, furosLigados, MOTIVOS } from './circuito.js';
 import { som } from './som.js';
 
-export const md = (t = '') => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+export const md = (t = '') => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/__(.+?)__/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>')
+  .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
 const h = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
 const MIDE = 'assets/mide/';
 
 /* balão + mão fantasma em cima de um elemento HTML (telas sem bancada) */
-function guiaHtml(caixa, alvo, texto) {
+export function guiaHtml(caixa, alvo, texto) {
   caixa.querySelectorAll(':scope > .balao, :scope > .mao').forEach((e) => e.remove());
   if (!alvo) return;
   const r = alvo.getBoundingClientRect(), c = caixa.getBoundingClientRect();

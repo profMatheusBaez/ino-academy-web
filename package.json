@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "jogar": "node tests/jogador.mjs"
+    "jogar": "node tests/jogador.mjs",
+    "jogar-todos": "node tests/jogador_todos.mjs todos ambos prints-todos"
   }
 }
