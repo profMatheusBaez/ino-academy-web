@@ -22,10 +22,11 @@ async function jogar(nomeDisp, viewport, toque) {
   let onde = '';
   page.on('console', (m) => { if (m.type() === 'error') erros.push(onde + ' · ' + m.text()); });
   page.on('pageerror', (e) => erros.push(onde + ' · ' + String(e) + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' ')));
+  page.on('response', (r) => { if (r.status() >= 400) erros.push(onde + ' · ' + r.status() + ' ' + r.url()); });
   let n = 0;
   const principal = async () => { await page.waitForSelector('.principal:not([disabled])', { timeout: 8000 }); await page.click('.principal'); await esperar(250); };
   const pontoTela = (t) => page.evaluate((t) => { const B = window.__bancada; const p = B.pos(t); const m = B.svg.getScreenCTM(); return { x: p.x * m.a + m.e, y: p.y * m.d + m.f }; }, t);
-  const tocar = async (t) => { const p = await pontoTela(t); if (toque) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); await esperar(160); };
+  const tocar = async (t) => { for (let i = 0; i < 2; i++) { const p = await pontoTela(t); if (toque) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); await esperar(160); if (!(await page.evaluate(() => window.__bancada?.lupaAberta?.()))) break; await esperar(250); } };
   const clicar = async (sel) => { if (toque) await page.tap(sel); else await page.click(sel); };
   const certo = (ms = 8000) => page.waitForSelector('.rodape.certo', { timeout: ms });
   const falhas = [];

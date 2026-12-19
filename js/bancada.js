@@ -27,13 +27,17 @@ export const CORES_LED = {
 
 /* ---------- desenhos do Fritzing (carregados uma vez) ---------- */
 const ARTE = {};
-export async function carregarArte(base = 'assets/fritzing/') {
-  if (ARTE.uno) return ARTE;
+let carregando = null;
+export function carregarArte(base = 'assets/fritzing/') {
+  return (carregando ||= lerArte(base));   // uma carga só, mesmo com várias telas pedindo ao mesmo tempo
+}
+async function lerArte(base) {
   const ler = async (f) => (await fetch(base + f)).text();
   const url = (txt) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(txt);
   const [uno, proto, led, res] = await Promise.all(['arduino_Uno_Rev3_breadboard.svg',
     'halfBreadboard.svg', 'LED-5mm-red-leg.svg', 'resistor_220.svg'].map(ler));
-  ARTE.uno = url(uno); ARTE.proto = url(proto); ARTE.resistor = url(res);
+  ARTE.uno = url(uno); ARTE.proto = url(proto.replace(/<text[\s\S]*?<\/text>/g, '')); ARTE.resistor = url(res);
+  // (as letras e números cinza da protoboard saem; a bancada redesenha em cor forte)
   ARTE.led = {};
   for (const [k, c] of Object.entries(CORES_LED)) ARTE.led[k] = url(led.replaceAll('#E60000', c.hex));
   const nomes = Object.keys(ARQUIVOS_MOD);
@@ -133,6 +137,15 @@ export function criarBancada(caixa, opcoes = {}) {
     g.fundo.innerHTML = ''; g.rotulos.innerHTML = '';
     el('image', { href: ARTE.uno, x: L.uno.x, y: L.uno.y, width: UNO.w, height: UNO.h }, g.fundo);
     el('image', { href: ARTE.proto, x: L.proto.x, y: L.proto.y, width: PROTO.w, height: PROTO.h }, g.fundo);
+    // numeração de 1 em 1 e letras A–J, em cor forte (no lugar do cinza claro do Fritzing)
+    for (let c = 1; c <= 30; c++) {
+      const x = L.proto.x + furoXY('A', c).x;
+      for (const y of [30.4, 122.4]) el('text', { x, y: L.proto.y + y, class: 'proto-num' }, g.fundo).textContent = c;
+    }
+    for (const l of 'ABCDEFGHIJ') {
+      const y = L.proto.y + furoXY(l, 1).y + 1.6;
+      for (const x of [6.2, 240.2]) el('text', { x: L.proto.x + x, y, class: 'proto-letra' }, g.fundo).textContent = l;
+    }
     // contornos das zonas do esqueleto: ARDUINO (roxo) e montagem da SAÍDA (verde)
     el('rect', { x: L.uno.x - 3, y: L.uno.y - 3, width: UNO.w + 6, height: UNO.h + 6, rx: 6, class: 'zona zona-arduino' }, g.rotulos);
     el('rect', { x: L.proto.x - 3, y: L.proto.y - 3, width: PROTO.w + 6, height: PROTO.h + 6, rx: 6, class: 'zona zona-saida' }, g.rotulos);
@@ -375,10 +388,47 @@ export function criarBancada(caixa, opcoes = {}) {
     }
     if (ev.button === 2) return;
     if (estado.segurando?.tipo === 'modulo') { tocarTerminal('vaga'); return; }   // módulo vai sempre para a sua vaga
+    const dedo = ev.pointerType === 'touch';
+    // ímã: no passo guiado, um toque perto do furo marcado vale como toque nele
+    const ima = terminalDoIma(q, dedo ? 30 : 16);
+    if (ima) { agirELupa(ima); return; }
+    // lupa: no celular, com furos pequenos demais para o dedo, o primeiro toque amplia a região
+    if (dedo && pxPorUnidade() * PASSO < 22 && perto(q)) { abrirLupa(q); return; }
     const t = maisPerto(q.x, q.y, estado.segurando ? PASSO * 2 : PASSO * 0.9);
     if (!t && (estado.segurando || estado.fioInicio)) { cancelar(); return; }
-    tocarTerminal(t);
+    agirELupa(t);
   });
+  function pxPorUnidade() { return svg.getScreenCTM().a; }
+  function perto(q) { return !!maisPerto(q.x, q.y, PASSO * 2.5); }
+  /** Furo marcado pelo guia mais perto do toque (raio em pixels da tela). */
+  function terminalDoIma(q, raioPx) {
+    if (!estado.ima?.length) return null;
+    const r = Math.max(PASSO * 0.9, raioPx / pxPorUnidade());
+    let melhor = null, d0 = r * r;
+    for (const t of estado.ima) {
+      if (estado.segurando) {        // peça na mão: o furo só vale se a peça inteira cair nos furos marcados
+        const pc = pecaSegurada(t);
+        if (!pc || !terminaisDaPeca(pc).every((x) => estado.ima.includes(x))) continue;
+      }
+      const p = pos(t), d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2;
+      if (d < d0) { d0 = d; melhor = t; }
+    }
+    return melhor;
+  }
+  // a lupa guarda a câmera de antes e volta para ela depois que o aluno age
+  let lupa = null;
+  function abrirLupa(q) {
+    lupa = { zoom: zoomAluno, centro: centroAluno };
+    const alvoPx = 34;                                   // furo com ~34 px entre um e outro
+    zoomPara(Math.max(zoomAluno * 1.6, alvoPx / (PASSO * pxPorUnidade()) * zoomAluno), q);
+    som('clique');
+  }
+  function agirELupa(t) {
+    const antes = estado.pecas.length, ini = estado.fioInicio;
+    tocarTerminal(t);
+    const agiu = estado.pecas.length !== antes || estado.fioInicio !== ini;
+    if (lupa && agiu) { zoomAluno = lupa.zoom; centroAluno = lupa.centro; lupa = null; aplicarCamera(); estado.aoRedimensionar?.(); }
+  }
 
   // arrastar da gaveta: a peça vai junto com o dedo; soltar em cima da protoboard encaixa
   function arrastarDaGaveta(ev, item) {
@@ -452,6 +502,7 @@ export function criarBancada(caixa, opcoes = {}) {
   /* ---------- guia: destaque, esmaecer, balão, mão ---------- */
   function limparGuia() {
     g.destaques.innerHTML = ''; g.esmaecer.innerHTML = ''; g.alvos.innerHTML = '';
+    estado.ima = [];
     camadaHtml.innerHTML = '';
   }
   /** Esmaece tudo menos os pontos/retângulos indicados (sem blur). */
@@ -469,6 +520,7 @@ export function criarBancada(caixa, opcoes = {}) {
     el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, class: 'veu', mask: `url(#${id})` }, g.esmaecer);
   }
   function marcarFuros(terminais, classe = 'alvo') {
+    if (classe === 'alvo') estado.ima = [...(estado.ima || []), ...terminais];
     for (const t of terminais) { const q = pos(t); el('circle', { cx: q.x, cy: q.y, r: 3.6, class: classe }, g.alvos); }
   }
   function balao(texto, ponto, lado = 'auto', folga = 26) {
@@ -661,7 +713,8 @@ export function criarBancada(caixa, opcoes = {}) {
     virar() { estado.virado = !estado.virado; },
     mostrarSimulacao, limparEnergia,
     limparGuia, esmaecer, marcarFuros, balao, mao,
-    focar(area) { estado.foco = area; zoomAluno = 1; centroAluno = null; aplicarCamera(); },
+    lupaAberta: () => !!lupa,
+    focar(area) { estado.foco = area; zoomAluno = 1; centroAluno = null; lupa = null; aplicarCamera(); },
     areaDe(terminais, margem = 6) {
       const ps = terminais.map(pos);
       const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);

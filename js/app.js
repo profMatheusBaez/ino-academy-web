@@ -30,18 +30,49 @@ function ligarSom() {
   app.querySelector('.som-botao')?.addEventListener('click', (e) => { e.currentTarget.textContent = alternarSom() ? '🔊' : '🔇'; });
 }
 
-/* ---------- HOME: um card por módulo ---------- */
+/* ---------- HOME: destaque + um card por módulo com a peça real ---------- */
+const FOTO = { led: 'LED-5mm-red-leg.svg', botao: 'botao.svg', pot: 'pot.svg', us: 'hc-sr04.svg',
+  buzzer: 'buzzer.svg', servo: 'servo.svg', d7: 'display7.svg', lcd: 'lcd16x2.svg' };
+function proximaFase() {
+  for (const u of ORDEM) {
+    if (!unidadeAberta(u)) continue;
+    const i = UNIDADES[u].fases.findIndex((f) => !feita(u, f.id));
+    if (i >= 0) return { u, i };
+  }
+  return null;
+}
 function home() {
+  const total = ORDEM.reduce((n, u) => n + UNIDADES[u].fases.length, 0);
+  const feitas = MODULOS.reduce((n, m) => n + fasesFeitas(m.id), 0);
+  const prox = proximaFase();
+  const pu = prox && UNIDADES[prox.u];
   app.innerHTML = topo() + `<main class="home">
-    <h1>Sua trilha de Arduino</h1>
-    <p class="sub">Monte o circuito, escreva o código e veja funcionar.</p>
-    <div class="esqueleto">${chips(['entrada', 'arduino', 'saida'])}</div>
-    <div class="modulos">${MODULOS.map((m, i) => `
+    <section class="heroi">
+      <div class="heroi-texto">
+        <h1>Aprenda Arduino montando <span>de verdade</span></h1>
+        <p class="sub">Pegue as peças, ligue os fios, complete o código e veja o circuito funcionar.</p>
+        ${pu ? `<a class="botao principal heroi-botao" href="#/fase/${prox.u}/${prox.i}">${feitas ? 'Continuar' : 'Começar'}: ${pu.nome}</a>` : ''}
+        <div class="heroi-barra"><span style="width:${(feitas / total) * 100}%"></span></div>
+        <small class="heroi-conta">${feitas} de ${total} fases feitas</small>
+      </div>
+      <div class="heroi-foto" aria-hidden="true">
+        <img class="h-uno" src="assets/fritzing/arduino_Uno_Rev3_breadboard.svg" alt="">
+        <img class="h-us" src="assets/fritzing/hc-sr04.svg" alt="">
+        <img class="h-pot" src="assets/fritzing/pot.svg" alt="">
+        <img class="h-led" src="assets/fritzing/LED-5mm-red-leg.svg" alt="">
+        <img class="h-servo" src="assets/fritzing/servo.svg" alt="">
+      </div>
+    </section>
+    <h2 class="home-titulo">Módulos</h2>
+    <div class="modulos">${MODULOS.map((m, i) => {
+      const n = fasesFeitas(m.id), tot = unidadesDoModulo(m.id).length * 5;
+      return `
       <a class="modulo" href="#/modulo/${m.id}" style="--cor:${m.cor}">
-        <span class="modulo-icone">${ICONES[m.id]}</span>
-        <span class="modulo-num">Módulo ${i + 1}</span><b>${m.nome}</b><small>${m.sub}</small>
-        <span class="anel" style="--p:${(fasesFeitas(m.id) / 25) * 100}%"></span>
-      </a>`).join('')}</div>
+        <span class="modulo-foto"><img src="assets/fritzing/${FOTO[m.id]}" alt="${m.nome}" loading="lazy"></span>
+        <span class="modulo-info"><span class="modulo-num">Módulo ${i + 1}</span><b>${m.nome}</b><small>${m.sub}</small>
+        <span class="modulo-barra"><span style="width:${(n / tot) * 100}%"></span></span><small class="modulo-conta">${n}/${tot} fases</small></span>
+      </a>`;
+    }).join('')}</div>
     <p class="credito">Desenhos das peças feitos com <a href="https://fritzing.org" target="_blank" rel="noopener">Fritzing</a> (CC-BY-SA 3.0). Missões do Ino Academy / MIDE EDU.</p></main>`;
   ligarSom();
 }
