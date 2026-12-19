@@ -103,7 +103,7 @@ function fase(uid, idx) {
     <header class="jogo-topo"><a class="sair" href="#/modulo/${u.modulo}" aria-label="Sair da fase">✕</a>
       <div class="barra"><i></i></div><span class="xp">⚡ ${prog.xp}</span>
       <button class="som-botao" aria-label="Ligar ou desligar o som">${somLigado() ? '🔊' : '🔇'}</button></header>
-    <div class="jogo-info"><div class="esqueleto"></div><div class="fase-nome">Missão ${u.numero} · ${u.nome} · <b>${f.nome}</b></div></div>
+    <div class="jogo-info"><div class="fase-nome">Missão ${u.numero} · ${u.nome} · <b>${f.nome}</b></div></div>
     <main class="area"></main>
     <footer class="rodape"><div class="rodape-dentro">
       <div class="feedback"><span class="fb-icone"></span><div><b class="fb-titulo"></b><p class="fb-texto"></p></div></div>
@@ -145,7 +145,6 @@ function fase(uid, idx) {
     barra.style.width = (t / f.telas.length) * 100 + '%';
     if (t >= f.telas.length) return fim();
     const tela = f.telas[t];
-    app.querySelector('.esqueleto').innerHTML = chips(zonasDaTela(tela));
     area.className = 'area tela-' + tela.tipo;
     area.innerHTML = '';
     ctx.botao('CONTINUAR', false);
@@ -156,7 +155,6 @@ function fase(uid, idx) {
     if (primeira) { prog.feitas[uid + '/' + f.id] = true; prog.xp += XP_FASE; salvarProg(); }
     som('fim');
     const proxima = UNIDADES[ORDEM[ORDEM.indexOf(uid) + 1]];
-    app.querySelector('.esqueleto').innerHTML = chips(['arduino', 'saida']);
     area.className = 'area tela-fim';
     area.innerHTML = `<div class="cartao fim"><div class="medalha">${['👀', '✋', '🔁', '💪', '🏆'][idx]}</div>
       <h2>Fase “${f.nome}” concluída!</h2><p>${primeira ? `+${XP_FASE} XP` : 'Revisão feita.'}</p>
